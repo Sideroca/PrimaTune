@@ -434,7 +434,7 @@
             android:layout_marginTop="16dp"
             android:layout_marginBottom="20dp"
             android:gravity="center"
-            android:text="v1.10.10 · deepseek-v4.1-flash∠( ᐛ 」∠)_"
+            android:text="v1.10.11 · deepseek-v4.1-flash∠( ᐛ 」∠)_"
             android:textColor="@color/hint"
             android:textSize="11sp" />
     </LinearLayout>
@@ -445,7 +445,7 @@
         android:id="@+id/actionDock"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
+        android:layout_gravity="top"
         android:orientation="vertical"
         android:paddingStart="14dp"
         android:paddingEnd="14dp"

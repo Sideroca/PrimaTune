@@ -328,30 +328,46 @@ class MainActivity : AppCompatActivity() {
             val dockV = findViewById<View>(R.id.actionDock)
             val placeholderV = findViewById<View>(R.id.actionPlaceholder)
             val llRootV = findViewById<View>(R.id.llRoot)
+            val btnGenV = findViewById<View>(R.id.btnGenerate)
             var topInset = 0
             var bottomInset = 0
-            // 生成 / 智能填参按钮固定在屏幕底部（独立图层，不随内容滚动、不再每帧重算位置 → 不抖也不会上跑）
+            // 生成 / 智能填参按钮：独立浮层，固定在中下部（生成按钮中心约屏高 68%），不随内容滚动、不抖动
             fun applyDockLayout() {
+                val rootH = mainRoot.height
                 val dockH = dockV.height
-                if (dockH <= 0) return
-                val gapTop = dp(12)
-                // 正文流里保留一个同高占位：本地记录仍在按钮下方，页面顺序不变
-                val needH = gapTop + dockH
+                val genH = btnGenV.height
+                if (rootH <= 0 || dockH <= 0 || genH <= 0) return
+                val gapBelow = dp(12)
+                // 按“生成按钮中心 = 屏高 68%”反推浮层顶边，适配不同字号/语言下的按钮实际高度
+                val genCenterOffset = btnGenV.top + genH / 2f
+                var top = (rootH * 0.68f - genCenterOffset).toInt()
+                val minTop = topInset + dp(8)
+                val maxTop = rootH - bottomInset - dockH - dp(12)
+                top = top.coerceIn(minTop, maxTop)
+                val lp = dockV.layoutParams as android.widget.FrameLayout.LayoutParams
+                if (lp.gravity != Gravity.TOP || lp.topMargin != top || lp.bottomMargin != 0) {
+                    lp.gravity = Gravity.TOP
+                    lp.topMargin = top
+                    lp.bottomMargin = 0
+                    dockV.layoutParams = lp
+                }
+                dockV.translationY = 0f
+                // 上下关系：文案卡下方自然留白；本地记录排在按钮下方，与按钮保持 12dp 适中距离
+                val pLoc = IntArray(2)
+                placeholderV.getLocationInWindow(pLoc)
+                val rLoc = IntArray(2)
+                mainRoot.getLocationInWindow(rLoc)
+                val cardBottomContent = (pLoc[1] - rLoc[1]) + scrollRoot.scrollY
+                val histMarginTop = dp(6)
+                val histTopTarget = maxOf(top + dockH, cardBottomContent) + gapBelow
+                val needH = (histTopTarget - cardBottomContent - histMarginTop).coerceAtLeast(0)
                 val phLp = placeholderV.layoutParams
                 if (phLp.height != needH) {
                     phLp.height = needH
                     placeholderV.layoutParams = phLp
                 }
-                // 底部避让系统导航栏
-                val lp = dockV.layoutParams as android.widget.FrameLayout.LayoutParams
-                val wantBottom = bottomInset + dp(12)
-                if (lp.bottomMargin != wantBottom) {
-                    lp.bottomMargin = wantBottom
-                    dockV.layoutParams = lp
-                }
-                dockV.translationY = 0f
-                // 滚动到底时，记录和页脚可以完整露在按钮上方
-                val wantScrollBottom = bottomInset + dockH + gapTop
+                // 浮层不在屏底了：底部只需避让系统导航栏，保留自然页脚留白
+                val wantScrollBottom = bottomInset + dp(20)
                 if (scrollRoot.paddingBottom != wantScrollBottom || scrollRoot.paddingTop != topInset) {
                     scrollRoot.setPadding(0, topInset, 0, wantScrollBottom)
                 }
