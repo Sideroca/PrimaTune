@@ -48,7 +48,7 @@ Android 原生（**Kotlin + View，无 Compose**）。**"轻内核、重前端"�
 - **备份**：`Backup.kt` zip = 记录/音频/自建音色/收藏/试听模板 + manifest；**不含 API Key**；恢复只增不删；设置记录页底部显示记录数/占用/上次备份。
 - **多语言**：`Loc`（AppCompat **per-app locale**）+ `Store.lang`；文案在 `res/values*/strings.xml`（默认中文）。首次安装走 `WelcomeActivity` 选语言。
 - **自定义模型**：`Store.customModels(providerId)`（`models_<providerId>`）按厂商保存用户手动添加的新模型；`TtsProviders.modelsOf/modelDisplays(providerId, custom)` 合并内置+自定义；主页/设置页都有「＋ 添加模型…」（`ModelAddDialog`），备份也包含（`custom_models.json`）。
-- **浮动操作坞**：`actionDock`（根 FrameLayout 直接子级，独立浮层）含 `btnSmartFill` / `btnGenerate` / `btnCancel` / `tvStatus`；首次布局按 `paramAnchor` 位置固定到文本卡片下方（`placeDock()`，不随滚动/长文本移动）；主页 `adjustNothing`，键盘弹出仅当浮层会被键盘遮住时 `translationY` 上移，内容不被挤压；`svRoot` 底部只留系统栏 inset。
+- **浮动操作坞**：`actionDock`（根 FrameLayout 直接子级）含 `btnSmartFill` / `btnGenerate` / `btnCancel` / `tvStatus`；`llRoot` 内 `actionPlaceholder` 与坞同高（顶部留 12dp），本地记录卡自然排在其后；`placeDock()` 随滚动把坞对齐占位块（平时看起来就是内联按钮），只有占位块被推过屏幕底部时才吸附到可视区底部。主页/设置页都 `adjustNothing`，键盘只覆盖、不挤压任何内容。
 - **文本净化**：`TextSanitizer.clean()` 清零宽/异常空格与 CJK 间半角空格；主页粘贴监听 + 记录展示洁净文本。`ClippedHorizontalScrollView` 给情绪芯片横向滚动做逐帧裁剪。
 - **状态栏图标**：`Wp.topIsLight(path, scrimPct, baseColor)` 采样壁纸顶部叠加遮罩后的亮度，主页/设置页用它切换 `isAppearanceLightStatusBars`。
 - **首页参数浮卡**：`cardParams` 常驻 `paramOverlay` 全屏浮层（默认 GONE，不占布局）；内部包 `paramScroll` / `paramScrollWrap`（内容超高可上下滚动）；左右边缘内滑呼出（`MainActivity.dispatchTouchEvent` 手势），固定垂直居中；卡片外轻点收回，按住横向拖动可跟手控制向左/右隐藏距离（松手过 25% 滑出否则回弹）；固定白底深字，`tag="skin:skip"` 让 `Skin` 跳过该子树（`styleParamsCardWhite()` 自管配色）。

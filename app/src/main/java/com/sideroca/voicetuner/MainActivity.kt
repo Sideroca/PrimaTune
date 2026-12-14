@@ -326,49 +326,35 @@ class MainActivity : AppCompatActivity() {
             val scrollRoot = findViewById<View>(R.id.svRoot)
             val overlayV = findViewById<View>(R.id.paramOverlay)
             val dockV = findViewById<View>(R.id.actionDock)
-            val anchorV = findViewById<View>(R.id.paramAnchor)
-            var topInset = 0
+            val placeholderV = findViewById<View>(R.id.actionPlaceholder)
+            val llRootV = findViewById<View>(R.id.llRoot)
             var bottomInset = 0
-            var imeInset = 0
-            var dockTop = -1
             fun placeDock() {
                 val rootH = mainRoot.height
-                if (rootH <= 0) return
-                if (dockTop < 0 && dockV.height > 0) {
-                    val a = IntArray(2)
-                    anchorV.getLocationInWindow(a)
-                    val r = IntArray(2)
-                    mainRoot.getLocationInWindow(r)
-                    if (a[1] > 0) {
-                        // 恢复到 v1.10.6 按钮所在的位置（文本卡片下方），但作为独立浮层固定不动
-                        var top = a[1] - r[1] + dp(12)
-                        val minTop = topInset + dp(4)
-                        val maxTop = (rootH - bottomInset - dockV.height - dp(8)).coerceAtLeast(minTop)
-                        top = top.coerceIn(minTop, maxTop)
-                        dockTop = top
-                        val lp = dockV.layoutParams as? android.widget.FrameLayout.LayoutParams
-                        if (lp != null) {
-                            lp.gravity = Gravity.TOP
-                            lp.topMargin = top
-                            dockV.layoutParams = lp
-                        }
-                    }
+                if (rootH <= 0 || dockV.height <= 0) return
+                val gapTop = dp(12)
+                // 占位块与浮层同高：本地记录卡自然排在按钮下方；平时浮层正好盖在占位上，看起来就是普通内联按钮
+                val needH = gapTop + dockV.height
+                val phLp = placeholderV.layoutParams
+                if (phLp.height != needH) {
+                    phLp.height = needH
+                    placeholderV.layoutParams = phLp
                 }
-                if (dockTop >= 0) {
-                    // 键盘弹出：内容不动（adjustNothing），仅当浮层会被键盘遮住时把它抬到键盘上方
-                    val shift = if (imeInset > 0) {
-                        val dockBottom = dockTop + dockV.height
-                        (dockBottom - (rootH - imeInset - dp(6))).coerceAtLeast(0)
-                    } else 0
-                    dockV.translationY = -shift.toFloat()
-                }
+                val pLoc = IntArray(2)
+                placeholderV.getLocationInWindow(pLoc)
+                val rLoc = IntArray(2)
+                mainRoot.getLocationInWindow(rLoc)
+                if (pLoc[1] <= 0) return
+                var top = pLoc[1] - rLoc[1] + gapTop
+                // 只有内容太长把按钮推过屏幕底部时，才吸附在可视区底部（平时完全跟着原位滚动，不露馅）
+                val maxTop = mainRoot.height - bottomInset - dockV.height - dp(8)
+                if (top > maxTop) top = maxTop
+                dockV.translationY = top.toFloat()
+                if (dockV.visibility != View.VISIBLE) dockV.visibility = View.VISIBLE
             }
             androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainRoot) { _, insets ->
                 val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-                val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
-                topInset = bars.top
                 bottomInset = bars.bottom
-                imeInset = ime.bottom
                 scrollRoot.setPadding(0, bars.top, 0, bars.bottom)
                 overlayV.setPadding(0, bars.top, 0, bars.bottom)
                 placeDock()
@@ -376,7 +362,9 @@ class MainActivity : AppCompatActivity() {
                 insets
             }
             dockV.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeDock() }
+            llRootV.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeDock() }
             mainRoot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeDock() }
+            scrollRoot.setOnScrollChangeListener { _, _, _, _, _ -> placeDock() }
             androidx.core.view.ViewCompat.requestApplyInsets(mainRoot)
             mainRoot.post { placeDock() }
         }
@@ -1000,6 +988,14 @@ class MainActivity : AppCompatActivity() {
         btnGenerate = findViewById(R.id.btnGenerate)
         btnCancel = findViewById(R.id.btnCancel)
         tvStatus = findViewById(R.id.tvStatus)
+        tvStatus.visibility = if (tvStatus.text.isNullOrEmpty()) View.GONE else View.VISIBLE
+        tvStatus.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                tvStatus.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
+            }
+        })
         cardResult = findViewById(R.id.cardResult)
         tvResultInfo = findViewById(R.id.tvResultInfo)
         btnPlay = findViewById(R.id.btnPlay)

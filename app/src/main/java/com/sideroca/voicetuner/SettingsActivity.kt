@@ -104,8 +104,7 @@ class SettingsActivity : AppCompatActivity() {
         val content = findViewById<View>(R.id.settingsContent)
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-            val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
-            content.setPadding(0, bars.top, 0, maxOf(bars.bottom, ime.bottom))
+            content.setPadding(0, bars.top, 0, bars.bottom)
             insets
         }
         androidx.core.view.ViewCompat.requestApplyInsets(root)

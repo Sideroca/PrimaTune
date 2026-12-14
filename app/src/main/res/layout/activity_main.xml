@@ -306,6 +306,12 @@
             android:layout_width="match_parent"
             android:layout_height="0dp" />
 
+        <!-- 按钮占位：浮层平时对齐这里，看起来就是普通内联按钮；本地记录在它下面 -->
+        <View
+            android:id="@+id/actionPlaceholder"
+            android:layout_width="match_parent"
+            android:layout_height="0dp" />
+
         <!-- 结果 -->
         <LinearLayout
             android:id="@+id/cardResult"
@@ -428,7 +434,7 @@
             android:layout_marginTop="16dp"
             android:layout_marginBottom="20dp"
             android:gravity="center"
-            android:text="v1.10.8 · deepseek-v4.1-flash∠( ᐛ 」∠)_"
+            android:text="v1.10.9 · deepseek-v4.1-flash∠( ᐛ 」∠)_"
             android:textColor="@color/hint"
             android:textSize="11sp" />
     </LinearLayout>
@@ -443,7 +449,7 @@
         android:orientation="vertical"
         android:paddingStart="14dp"
         android:paddingEnd="14dp"
-        android:paddingBottom="10dp">
+        android:visibility="invisible">
 
             <!-- 智能填参：给 LLM 一条请求 → 自动选厂商 + 写风格指令 + 生成纠错表 -->
             <TextView

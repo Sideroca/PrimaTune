@@ -100,7 +100,7 @@
         <activity
             android:name=".SettingsActivity"
             android:exported="false"
-            android:windowSoftInputMode="stateHidden|adjustResize" />
+            android:windowSoftInputMode="stateHidden|adjustNothing" />
 
         <activity
             android:name=".WelcomeActivity"
