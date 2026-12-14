@@ -243,6 +243,8 @@ class MainActivity : AppCompatActivity() {
     private var editStart = 0
     private var editRemoved = 0
     private var editAdded = 0
+    /** TextSanitizer 改写文本时防重入 */
+    private var sanitizingText = false
     private lateinit var btnYi: TextView
     private lateinit var btnRun: TextView
     private lateinit var btnRole: TextView
@@ -295,6 +297,11 @@ class MainActivity : AppCompatActivity() {
     private var edgeStartX = 0f
     private var edgeStartY = 0f
     private var edgeTriggered = false
+    /** 卡片外触摸：轻点立即收回；按住横向拖动则跟手调整左右隐藏距离，松手再决定收回或回中 */
+    private var outsideTouchActive = false
+    private var outsideTouchDragging = false
+    private var outsideDownX = 0f
+    private var outsideDownY = 0f
     /** 壁纸固定高度（防止 IME 弹出导致 window 缩高、centerCrop 重新缩放使壁纸“上跑”） */
     private var wpLockedHeight = 0
     private lateinit var llHistory: LinearLayout
@@ -318,14 +325,29 @@ class MainActivity : AppCompatActivity() {
             val mainRoot = findViewById<View>(R.id.mainRoot)
             val scrollRoot = findViewById<View>(R.id.svRoot)
             val overlayV = findViewById<View>(R.id.paramOverlay)
+            val dockV = findViewById<View>(R.id.actionDock)
+            var topInset = 0
+            fun refreshScrollBottom() {
+                scrollRoot.setPadding(0, topInset, 0, dockV.height + dp(8))
+            }
             androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainRoot) { _, insets ->
                 val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
                 val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
-                val bottom = maxOf(bars.bottom, ime.bottom)
-                scrollRoot.setPadding(0, bars.top, 0, bottom)
-                overlayV.setPadding(0, bars.top, 0, bottom)
+                topInset = bars.top
+                // 键盘弹出时：只有底部操作坞浮到键盘上方；滚动内容不被挤压/抬高（adjustNothing，键盘直接覆盖内容区）
+                if (ime.bottom > 0) {
+                    dockV.setPadding(dp(14), 0, dp(14), dp(10))
+                    dockV.translationY = -ime.bottom.toFloat()
+                } else {
+                    dockV.setPadding(dp(14), 0, dp(14), bars.bottom + dp(10))
+                    dockV.translationY = 0f
+                }
+                overlayV.setPadding(0, bars.top, 0, bars.bottom)
+                refreshScrollBottom()
+                dockV.post { refreshScrollBottom() }
                 insets
             }
+            dockV.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> refreshScrollBottom() }
             androidx.core.view.ViewCompat.requestApplyInsets(mainRoot)
         }
         // 卡片顶距只由卡片自己的 paddingTop 决定（把"卡片里第一个元素"的上边距清零，避免两者叠加）
@@ -482,6 +504,7 @@ class MainActivity : AppCompatActivity() {
         // 状态栏透明：壁纸铺到状态栏后面；无壁纸时露出的窗口底色 = 主题底色
         runCatching { window.statusBarColor = Color.TRANSPARENT }
         Wp.applySlot(this, wpImg, wpScrim, store.wpMain, store.scrimMain, c.bg)
+        updateStatusBarTone(store.wpMain, store.scrimMain, c.bg, c.light)
         lockWallpaperHeight()
         // 下拉浮层：底色 / 描边 / 宽度 跟随主题（音色选择器已改为自绘，见 showVoicePickerPopup）
         val ddw = resources.displayMetrics.widthPixels - dp(28)
@@ -512,17 +535,14 @@ class MainActivity : AppCompatActivity() {
             btnGenerate.setTextColor(0xFFFFFFFF.toInt())
         }
         // ⚠️ 这两个以前只在 bindViews 里刷一次 → 换主题后**留在旧色**（竹青下仍是蓝）→ 现在并入 applyLook。
-        // 智能填参：默认 accent 派生玻璃；⑭ 给了专属底/字（竹青）就用专属
-        btnSmartFill.background = if (dv != null && dv.sparkBg != 0)
-            Skin.shapeDp(this, dv.sparkBg, null, bR, 100, 0f) else glassBg()
+        // 智能填参：统一用主题 accent 玻璃底 + accent 字
+        btnSmartFill.background = glassBg()
         btnSmartFill.tag = "bg:keep"
-        btnSmartFill.setTextColor(if (dv != null && dv.spark != 0) dv.spark else c.acc)
-        // 「角色提示词」：保持旧版观感（淡底 + 细边、字色走 dim）；⑭ 给了专属字色（竹青 #778D61）时用它。
+        btnSmartFill.setTextColor(c.acc)
+        // 「角色提示词」：淡底 + 细边、字色走 dim；圆角收紧到 5dp，保持长方形感（防止看起来像长条面包）
+        btnRole.background = Skin.shapeDp(this, c.card2, c.line, 5f, 100, 1f)
+        btnRole.tag = "bg:keep"
         btnRole.setTextColor(if (dv != null && dv.spark != 0) dv.spark else c.dim)
-        // 备注：曾做过"accent 字 + 细 accent 描边"的版本，用户说"还有点喜欢、但先不定"——
-        // 于是**只留在代码里、不启用**。将来若要换回，把下面两行放开即可：
-        //   btnRole.background = Skin.shapeDp(this, 0x00000000, c.acc, 11f, 100, 1f); btnRole.tag = "bg:keep"
-        //   btnRole.setTextColor(c.acc)
         // 「翻译」是同一款 accent 玻璃，一并刷新（字色保持原样，不动它的观感）
         btnTranslate.background = glassBg()
         btnTranslate.tag = "bg:keep"
@@ -576,7 +596,26 @@ class MainActivity : AppCompatActivity() {
                 }
                 is TextView -> {
                     when (v.id) {
-                        R.id.btnDice, R.id.btnAddModel, R.id.btnTranslate -> {
+                        R.id.btnDice -> {
+                            // 圆角正方形骰子按钮（稍大一点，避免显得扁平）
+                            v.setTextColor(dark)
+                            v.background = Skin.shapeDp(this, btnBg, line, 12f, 100, 1f)
+                            v.tag = "bg:keep"
+                            v.gravity = Gravity.CENTER
+                            v.setPadding(0, 0, 0, 0)
+                            v.textSize = 19f
+                            val lp = v.layoutParams
+                            if (lp is LinearLayout.LayoutParams) {
+                                lp.width = dp(46)
+                                lp.height = dp(46)
+                                v.layoutParams = lp
+                            } else if (lp != null) {
+                                lp.width = dp(46)
+                                lp.height = dp(46)
+                                v.layoutParams = lp
+                            }
+                        }
+                        R.id.btnAddModel, R.id.btnTranslate -> {
                             v.setTextColor(dark)
                             v.background = Skin.shapeDp(this, btnBg, line, 10f, 100, 1f)
                             v.tag = "bg:keep"
@@ -619,14 +658,25 @@ class MainActivity : AppCompatActivity() {
             leftMargin = margin
             rightMargin = margin
         }
+        // 先按基础内距量一次高度，再把顶部内距向上扩出约卡片高度的 8%
+        val baseTopPadding = dp(8)
+        card.setPadding(card.paddingLeft, baseTopPadding, card.paddingRight, card.paddingBottom)
+        card.measure(
+            View.MeasureSpec.makeMeasureSpec(cardW, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val h0 = card.measuredHeight
+        val extraTop = (h0 * 0.08f).toInt()
+        card.setPadding(card.paddingLeft, baseTopPadding + extraTop, card.paddingRight, card.paddingBottom)
         card.measure(
             View.MeasureSpec.makeMeasureSpec(cardW, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
         val cardH = card.measuredHeight
         val availH = (root.height - overlay.paddingTop - overlay.paddingBottom).coerceAtLeast(1)
-        val topPad = if (cardH + dp(20) <= availH) {
-            ((availH - cardH) / 2).coerceAtLeast(dp(8))
+        val topPad = if (h0 + dp(20) <= availH) {
+            // 底边保持原位，新增高度全部向上扩出
+            (((availH - h0) / 2) - extraTop).coerceAtLeast(dp(8))
         } else {
             dp(12)      // 内容高于可视区：贴顶显示，内部 ScrollView 上下滚动
         }
@@ -649,14 +699,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun hideParamsCard() {
+        hideParamsCardTo(if (paramsFromLeft) -1 else 1)
+    }
+
+    private fun hideParamsCardTo(side: Int) {
         if (!paramsShown || !::paramOverlay.isInitialized) return
         paramsShown = false
         val card = cardParams
         val overlay = paramOverlay
         card.animate().cancel()
         val w = card.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
-        val distance = (w + dp(60)).toFloat()
-        val toX = if (paramsFromLeft) -distance else distance
+        val toX = (w + dp(60)).toFloat() * (if (side < 0) -1 else 1)
         card.animate()
             .translationX(toX)
             .alpha(0f)
@@ -680,6 +733,27 @@ class MainActivity : AppCompatActivity() {
         cardParams.translationX = 0f
         cardParams.alpha = 1f
         paramOverlay.visibility = View.GONE
+    }
+
+    private var statusToneToken = 0
+
+    /** 状态栏图标明暗：有壁纸时按壁纸顶部（叠加遮罩后）亮度自动切；无壁纸回退主题 */
+    private fun updateStatusBarTone(path: String?, scrimPct: Int, baseColor: Int, fallbackLight: Boolean) {
+        val token = ++statusToneToken
+        if (path.isNullOrEmpty() || !java.io.File(path).exists()) {
+            runCatching {
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                    .isAppearanceLightStatusBars = fallbackLight
+            }
+            return
+        }
+        Wp.topIsLight(path, scrimPct, baseColor) { light ->
+            if (token != statusToneToken) return@topIsLight
+            runCatching {
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                    .isAppearanceLightStatusBars = light
+            }
+        }
     }
 
     /** 壁纸按“键盘未弹出时的整屏高度”固定渲染，IME 弹出只从底部被遮住，图片不会再重新 centerCrop 上移 */
@@ -782,6 +856,22 @@ class MainActivity : AppCompatActivity() {
         etInstr.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                // 粘贴富文本时自动清掉零宽字符/异常空格（防重入；输入法组词中不动）
+                if (!sanitizingText) {
+                    val composingInstr = (s as? android.text.Spannable)?.let {
+                        android.view.inputmethod.BaseInputConnection.getComposingSpanStart(it) >= 0
+                    } ?: false
+                    val raw = s?.toString().orEmpty()
+                    val clean = if (composingInstr) raw else TextSanitizer.clean(raw)
+                    if (clean != raw) {
+                        sanitizingText = true
+                        val pos = etInstr.selectionStart.coerceAtLeast(0)
+                        etInstr.setText(clean)
+                        etInstr.setSelection(pos.coerceIn(0, clean.length))
+                        sanitizingText = false
+                        return
+                    }
+                }
                 // 指令一变 → 骰子清空（与改正文/换音色同一套规则）
                 if (::etSeed.isInitialized && etSeed.text.isNotEmpty()) etSeed.setText("")
                 if (instrClearing) return
@@ -811,6 +901,22 @@ class MainActivity : AppCompatActivity() {
             }
             override fun afterTextChanged(s: android.text.Editable?) {
                 if (::etSeed.isInitialized && etSeed.text.isNotEmpty()) etSeed.setText("")
+                // 粘贴富文本 → 自动清掉零宽字符/异常「半宽空格」；多译版模式中不打断版本块
+                if (!sanitizingText && transVersions.isEmpty()) {
+                    val composing = (s as? android.text.Spannable)?.let {
+                        android.view.inputmethod.BaseInputConnection.getComposingSpanStart(it) >= 0
+                    } ?: false
+                    val raw = s?.toString().orEmpty()
+                    val clean = if (composing) raw else TextSanitizer.clean(raw)
+                    if (clean != raw) {
+                        sanitizingText = true
+                        val pos = etText.selectionStart.coerceAtLeast(0)
+                        etText.setText(clean)
+                        etText.setSelection(pos.coerceIn(0, clean.length))
+                        sanitizingText = false
+                        return
+                    }
+                }
                 val composing = (s as? android.text.Spannable)?.let {
                     android.view.inputmethod.BaseInputConnection.getComposingSpanStart(it) >= 0
                 } ?: false
@@ -887,9 +993,64 @@ class MainActivity : AppCompatActivity() {
                 val r = android.graphics.Rect()
                 val ok = cardParams.getGlobalVisibleRect(r)
                 if (!ok || !r.contains(ev.rawX.toInt(), ev.rawY.toInt())) {
-                    hideParamsCard()
+                    outsideTouchActive = true
+                    outsideTouchDragging = false
+                    outsideDownX = ev.rawX
+                    outsideDownY = ev.rawY
+                    cardParams.animate().cancel()
                     true
                 } else false
+            } else if (outsideTouchActive) {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = ev.rawX - outsideDownX
+                        val dy = ev.rawY - outsideDownY
+                        val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+                        if (!outsideTouchDragging && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
+                            outsideTouchDragging = true
+                        }
+                        if (outsideTouchDragging) {
+                            val w = cardParams.width.coerceAtLeast(1)
+                            val max = (w + dp(48)).toFloat()
+                            val tx = dx.coerceIn(-max, max)
+                            cardParams.translationX = tx
+                            val prog = (Math.abs(tx) / w).coerceIn(0f, 1f)
+                            cardParams.alpha = 1f - prog * 0.35f
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (outsideTouchDragging) {
+                            val tx = cardParams.translationX
+                            val w = cardParams.width.coerceAtLeast(1)
+                            if (Math.abs(tx) >= w * 0.25f) {
+                                hideParamsCardTo(if (tx < 0) -1 else 1)
+                            } else {
+                                cardParams.animate().translationX(0f).alpha(1f)
+                                    .setDuration(160)
+                                    .setInterpolator(DecelerateInterpolator())
+                                    .start()
+                            }
+                        } else {
+                            hideParamsCard()
+                        }
+                        outsideTouchActive = false
+                        outsideTouchDragging = false
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        if (outsideTouchDragging) {
+                            cardParams.animate().translationX(0f).alpha(1f)
+                                .setDuration(160)
+                                .setInterpolator(DecelerateInterpolator())
+                                .start()
+                        }
+                        outsideTouchActive = false
+                        outsideTouchDragging = false
+                        true
+                    }
+                    else -> true
+                }
             } else false
         }
         styleParamsCardWhite()
@@ -930,7 +1091,7 @@ class MainActivity : AppCompatActivity() {
         btnSmartFill.tag = "bg:keep"
         // 原来是 @color/dim（灰字压透明底）→ 看着"发闷、不亮"；改主色字，玻璃底才立起来
         btnSmartFill.setTextColor(Skin.colors(this).acc)
-        fx(btnSmartFill, findViewById(R.id.llRoot))
+        fx(btnSmartFill, findViewById(R.id.mainRoot))
         btnSmartFill.setOnClickListener { smartFill() }
 
         // 一物两用：文本框**空**→ 选目标语言；文本框**有字**→ 直接翻译
@@ -2135,7 +2296,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         // 「生成＝全部生成」：多版本时逐个跑；文本来自队列（译版在上、原文在下）
-        val text = (genTextOverride ?: etText.text.toString()).trim()
+        val text = TextSanitizer.clean(genTextOverride ?: etText.text.toString()).trim()
         if (text.isEmpty()) {
             toast(getString(R.string.toast_need_text))
             return
@@ -2865,7 +3026,7 @@ class MainActivity : AppCompatActivity() {
         val head = android.widget.FrameLayout(this)
 
         val title = TextView(this)
-        title.text = take.text
+        title.text = TextSanitizer.clean(take.text)
         title.setTextColor(cTxt)
         title.textSize = recScale(REC_TITLE_BASE)
         title.maxLines = 4
@@ -3071,7 +3232,7 @@ class MainActivity : AppCompatActivity() {
             syncVoiceUi()
         }
         transVersions.clear()          // 回填历史 = 退出多译版模式（否则会被"删字"逻辑拆行）
-        etText.setText(take.text)
+        etText.setText(TextSanitizer.clean(take.text))
         etInstr.setText(take.instruction)
         etSeed.setText(take.seed.toString())
         sbRate.progress = Math.round((take.rate - 0.5) * 100).toInt().coerceIn(0, 150)
@@ -3085,7 +3246,7 @@ class MainActivity : AppCompatActivity() {
     private fun confirmDelete(take: Take) {
         val c = Skin.colors(this)
         val tv = TextView(this).apply {
-            text = take.text
+            text = TextSanitizer.clean(take.text)
             textSize = recScale(REC_TITLE_BASE)
             setTextColor(c.txt)
             setLineSpacing(0f, 1.25f)

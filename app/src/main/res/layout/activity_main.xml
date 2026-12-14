@@ -178,8 +178,6 @@
                 android:textColor="@color/dim"
                 android:textSize="12sp" />
 
-            <TextView style="@style/VtLabel" android:text="@string/label_text" />
-
             <!-- 多版本翻译：译版堆在**上面**（每块右上角有 ✕），原文永远压在下面（用户 2026-10-05） -->
             <LinearLayout
                 android:id="@+id/llTransBlocks"
@@ -282,12 +280,16 @@
                 android:hint="@string/hint_instruction"
                 android:importantForAutofill="no"
                 android:inputType="textMultiLine"
-                android:minLines="2" />
+                android:minLines="2"
+                android:paddingTop="5dp"
+                android:paddingBottom="5dp" />
 
-            <HorizontalScrollView
+            <com.sideroca.voicetuner.ClippedHorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
+                android:clipChildren="true"
+                android:clipToPadding="true"
                 android:scrollbars="none">
 
                 <LinearLayout
@@ -295,7 +297,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal" />
-            </HorizontalScrollView>
+            </com.sideroca.voicetuner.ClippedHorizontalScrollView>
         </LinearLayout>
 
         <!-- 参数卡片的占位锚点：卡片已移到悬浮层（paramOverlay） -->
@@ -303,52 +305,6 @@
             android:id="@+id/paramAnchor"
             android:layout_width="match_parent"
             android:layout_height="0dp" />
-
-        <!-- 智能填参：给 LLM 一条请求 → 自动选厂商 + 写风格指令 + 生成纠错表 -->
-        <TextView
-            android:id="@+id/btnSmartFill"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/bg_btn"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:padding="11dp"
-            android:text="@string/btn_smartfill"
-            android:textColor="@color/dim"
-            android:textSize="13.5sp" />
-
-        <!-- 生成 -->
-        <TextView
-            android:id="@+id/btnGenerate"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:background="@drawable/bg_btn_primary"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:padding="15dp"
-            android:text="@string/btn_generate"
-            android:textColor="#FFFFFF"
-            android:textSize="17sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/btnCancel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/bg_btn"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:padding="11dp"
-            android:text="@string/common_cancel"
-            android:textColor="@color/dim"
-            android:textSize="14sp"
-            android:visibility="gone" />
 
         <TextView
             android:id="@+id/tvStatus"
@@ -478,11 +434,71 @@
             android:layout_marginTop="16dp"
             android:layout_marginBottom="20dp"
             android:gravity="center"
-            android:text="v1.10.6 · deepseek-v4.1-flash∠( ᐛ 」∠)_"
+            android:text="v1.10.7 · deepseek-v4.1-flash∠( ᐛ 」∠)_"
             android:textColor="@color/hint"
             android:textSize="11sp" />
     </LinearLayout>
     </ScrollView>
+
+    <!-- 底部浮动操作坞：生成 / 智能填参（独立两键）常驻拇指区，不随内容滚走 -->
+    <LinearLayout
+        android:id="@+id/actionDock"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:orientation="vertical"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="10dp">
+
+            <!-- 智能填参：给 LLM 一条请求 → 自动选厂商 + 写风格指令 + 生成纠错表 -->
+            <TextView
+                android:id="@+id/btnSmartFill"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="0dp"
+                android:background="@drawable/bg_btn"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:padding="11dp"
+                android:text="@string/btn_smartfill"
+                android:textColor="@color/dim"
+                android:textSize="13.5sp" />
+
+            <!-- 生成 -->
+            <TextView
+                android:id="@+id/btnGenerate"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_btn_primary"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:padding="15dp"
+                android:text="@string/btn_generate"
+                android:textColor="#FFFFFF"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnCancel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_btn"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:padding="11dp"
+                android:text="@string/common_cancel"
+                android:textColor="@color/dim"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
+    </LinearLayout>
+
 
 
     <!-- 参数卡片悬浮层：覆盖全屏，点击卡片外收起；卡片底色固定白色 -->
@@ -558,7 +574,8 @@
                     android:textSize="14sp" />
             </LinearLayout>
 
-            <LinearLayout style="@style/VtSliderRow">
+            <LinearLayout style="@style/VtSliderRow"
+                android:layout_marginTop="12dp">
                 <TextView style="@style/VtSliderLabel" android:text="@string/label_rate" />
                 <SeekBar
                     android:id="@+id/sbRate"
@@ -572,7 +589,8 @@
                     android:text="1.00" />
             </LinearLayout>
 
-            <LinearLayout style="@style/VtSliderRow">
+            <LinearLayout style="@style/VtSliderRow"
+                android:layout_marginTop="12dp">
                 <TextView style="@style/VtSliderLabel" android:text="@string/label_pitch" />
                 <SeekBar
                     android:id="@+id/sbPitch"
@@ -586,7 +604,8 @@
                     android:text="1.00" />
             </LinearLayout>
 
-            <LinearLayout style="@style/VtSliderRow">
+            <LinearLayout style="@style/VtSliderRow"
+                android:layout_marginTop="12dp">
                 <TextView style="@style/VtSliderLabel" android:text="@string/label_volume" />
                 <SeekBar
                     android:id="@+id/sbVol"

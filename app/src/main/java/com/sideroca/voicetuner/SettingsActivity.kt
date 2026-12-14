@@ -249,6 +249,7 @@ class SettingsActivity : AppCompatActivity() {
             tag = "bg:keep"
         }
         Wp.applySlot(this, wpImg, wpScrim, store.wpPage, store.scrimPage, c.bg)
+        updateStatusBarTone(store.wpPage, store.scrimPage, c.bg, c.light)
         lockWallpaperHeight()
         // 坞与保存键不在 Skin 的"角色"体系里 → 必须在 Skin.apply 之后显式上色，才不会被它盖掉
         styleDock(c)
@@ -427,6 +428,26 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private var wpLockedHeight = 0
+    private var statusToneToken = 0
+
+    /** 状态栏图标明暗：有壁纸时按壁纸顶部（叠加遮罩后）亮度自动切；无壁纸回退主题 */
+    private fun updateStatusBarTone(path: String?, scrimPct: Int, baseColor: Int, fallbackLight: Boolean) {
+        val token = ++statusToneToken
+        if (path.isNullOrEmpty() || !File(path).exists()) {
+            runCatching {
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                    .isAppearanceLightStatusBars = fallbackLight
+            }
+            return
+        }
+        Wp.topIsLight(path, scrimPct, baseColor) { light ->
+            if (token != statusToneToken) return@topIsLight
+            runCatching {
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                    .isAppearanceLightStatusBars = light
+            }
+        }
+    }
 
     /** 壁纸按“键盘未弹出时的整屏高度”固定渲染：IME 弹出只从底部被遮住，图片不再重新 centerCrop 上移 */
     private fun lockWallpaperHeight() {
@@ -1290,7 +1311,7 @@ class SettingsActivity : AppCompatActivity() {
             // 头部：文本 ＋ 右上角删除 ✕（字形 9.5sp；判定 42dp，贴卡片右上内沿）
             val head = android.widget.FrameLayout(this)
             val a = TextView(this)
-            a.text = t.text
+            a.text = TextSanitizer.clean(t.text)
             a.setTextColor(c.txt)
             a.textSize = recScale(REC_TITLE_BASE)
             a.maxLines = 4
@@ -1314,7 +1335,7 @@ class SettingsActivity : AppCompatActivity() {
             x.setOnClickListener {
                 val c0 = Skin.colors(this)
                 val tvMsg = TextView(this).apply {
-                    text = t.text
+                    text = TextSanitizer.clean(t.text)
                     textSize = recScale(REC_TITLE_BASE)
                     setTextColor(c0.txt)
                     setLineSpacing(0f, 1.25f)
@@ -1357,7 +1378,7 @@ class SettingsActivity : AppCompatActivity() {
             val durStr = if (t.durationMs > 0)
                 String.format(java.util.Locale.US, getString(R.string.rec_sec), t.durationMs / 1000.0)
             else getString(R.string.rec_unknown)
-            b.text = getString(R.string.rec_meta, TimeFmt.record(t.createdAt), t.voiceName, t.format, durStr, charCount(t.text))
+            b.text = getString(R.string.rec_meta, TimeFmt.record(t.createdAt), t.voiceName, t.format, durStr, charCount(TextSanitizer.clean(t.text)))
             b.setTextColor(c.dim)
             b.textSize = recScale(REC_META_BASE)
             b.layoutParams = LinearLayout.LayoutParams(
@@ -2080,7 +2101,9 @@ https://github.com/Sideroca?tab=repositories""".trimIndent()
             val p = sbScrimPage.progress
             store.scrimPage = p
             tvScrimPage.text = "$p%"
-            Wp.applySlot(this, wpImg, wpScrim, store.wpPage, store.scrimPage, Skin.colors(this).bg)
+            val cc = Skin.colors(this)
+            Wp.applySlot(this, wpImg, wpScrim, store.wpPage, store.scrimPage, cc.bg)
+            updateStatusBarTone(store.wpPage, store.scrimPage, cc.bg, cc.light)
         }
         // 主界面「卡片」：改的是**主页**的值 —— 本页没有主页的卡，回主页即生效
         Ratchet.attach(sbCardAlphaMain, (sbCardAlphaMain.max / 20).coerceAtLeast(1)) {

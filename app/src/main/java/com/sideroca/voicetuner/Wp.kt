@@ -98,6 +98,61 @@ object Wp {
     /** 解码结果在内存里存最近几张（key = path@mtime）——避免每次冷启动/重进都在主线程解码 */
     private val mem = HashMap<String, Bitmap>()
 
+    /** 顶部区域（叠加遮罩后）是亮色还是暗色——用于自动切换状态栏图标明暗 */
+    private val topLumCache = HashMap<String, Boolean>()
+
+    fun topIsLight(path: String?, scrimPct: Int, baseColor: Int, cb: (Boolean) -> Unit) {
+        if (path.isNullOrEmpty()) {
+            cb(false)
+            return
+        }
+        val key = path + "@" + File(path).lastModified() + "@" + scrimPct + "@" + baseColor
+        synchronized(topLumCache) {
+            topLumCache[key]?.let { hit ->
+                android.os.Handler(android.os.Looper.getMainLooper()).post { cb(hit) }
+                return
+            }
+        }
+        Thread {
+            var light = false
+            try {
+                val bmp = decode(path, 160)
+                if (bmp != null) {
+                    val w = bmp.width
+                    val h = bmp.height
+                    val rows = (h * 0.28f).toInt().coerceAtLeast(1)
+                    val a = scrimPct.coerceIn(0, 100) / 100.0
+                    val br = Color.red(baseColor); val bg = Color.green(baseColor); val bb = Color.blue(baseColor)
+                    val stepX = (w / 36).coerceAtLeast(1)
+                    val stepY = (rows / 18).coerceAtLeast(1)
+                    var sum = 0.0
+                    var n = 0
+                    var y = 0
+                    while (y < rows) {
+                        var x = 0
+                        while (x < w) {
+                            val p = bmp.getPixel(x, y)
+                            val r = Color.red(p) * (1 - a) + br * a
+                            val g = Color.green(p) * (1 - a) + bg * a
+                            val b = Color.blue(p) * (1 - a) + bb * a
+                            sum += (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+                            n++
+                            x += stepX
+                        }
+                        y += stepY
+                    }
+                    if (n > 0) light = (sum / n) > 0.58
+                }
+            } catch (_: Exception) {
+            }
+            synchronized(topLumCache) {
+                if (topLumCache.size > 8) topLumCache.clear()
+                topLumCache[key] = light
+            }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { cb(light) }
+        }.start()
+    }
+
     /**
      * 铺壁纸 + 遮罩。
      *

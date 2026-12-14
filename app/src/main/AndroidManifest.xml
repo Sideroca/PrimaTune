@@ -29,7 +29,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="false"
-            android:windowSoftInputMode="stateHidden|adjustResize" />
+            android:windowSoftInputMode="stateHidden|adjustNothing" />
 
         <!-- 「软件图标样式」：每套样式一个 alias，运行时 enable/disable 切换。
              2026-10-17 起默认样式 = 芯片（IconStyleDefault → ic_launcher_a）；
