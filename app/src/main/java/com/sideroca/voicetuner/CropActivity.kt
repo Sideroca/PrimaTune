@@ -246,8 +246,8 @@ class CropActivity : AppCompatActivity() {
             val plp = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             )
-            plp.gravity = Gravity.TOP
-            plp.topMargin = dp(14)
+            plp.gravity = Gravity.BOTTOM
+            plp.bottomMargin = dp(88)
             plp.leftMargin = dp(14)
             plp.rightMargin = dp(14)
             root.addView(panel, plp)

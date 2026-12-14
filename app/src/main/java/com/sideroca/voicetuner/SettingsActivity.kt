@@ -94,9 +94,22 @@ class SettingsActivity : AppCompatActivity() {
     private var palShowAll = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        Loc.apply(this)          // 界面语言（per-app locale）
-        setContentView(R.layout.activity_settings)
+    super.onCreate(savedInstanceState)
+    Loc.apply(this)          // 界面语言（per-app locale）
+    // 壁纸铺满状态栏：内容延伸到系统栏后面，再用 insets 给内容留白
+    androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+    setContentView(R.layout.activity_settings)
+    runCatching {
+        val root = findViewById<View>(R.id.settingsRoot)
+        val content = findViewById<View>(R.id.settingsContent)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
+            content.setPadding(0, bars.top, 0, maxOf(bars.bottom, ime.bottom))
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(root)
+    }
         // 横屏 / 小窗（分屏、自由窗口）下补一个返回键（用户 2026-10-14）：
         // 那种形态下系统没有可点的返回，用户只能杀掉 App。**竖屏不显示**、不打扰。
         runCatching {
@@ -228,6 +241,8 @@ class SettingsActivity : AppCompatActivity() {
         val c = Skin.colors(this)
         Skin.applyWindow(this, c)
         Skin.apply(window.decorView, c)
+        // 状态栏透明：壁纸铺到状态栏后面；无壁纸时露出窗口底色 = 主题底色
+        runCatching { window.statusBarColor = android.graphics.Color.TRANSPARENT }
         // 标题下划线：accent 短条（圆头），随主题
         findViewById<View>(R.id.tvTitleUnderline)?.apply {
             background = Skin.shapeDp(this@SettingsActivity, c.acc, null, 3f, 100, 0f)

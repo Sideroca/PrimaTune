@@ -285,6 +285,8 @@ class MainActivity : AppCompatActivity() {
     /** 参数卡片（已从文档流移到悬浮层 paramOverlay；底色固定白） */
     private lateinit var cardParams: LinearLayout
     private lateinit var paramOverlay: android.widget.FrameLayout
+    private lateinit var paramScroll: android.widget.ScrollView
+    private lateinit var paramScrollWrap: LinearLayout
     private var paramsShown = false
     private var paramsFromLeft = true
     /** 边缘内滑呼出参数卡片的手势状态 */
@@ -308,8 +310,24 @@ class MainActivity : AppCompatActivity() {
             return
         }
         Loc.apply(this)          // 界面语言（per-app locale）
+        // 壁纸铺满状态栏：内容延伸到系统栏后面，再用 insets 给内容留白
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
         mark("setContentView 之后（窗口已铺）")
+        runCatching {
+            val mainRoot = findViewById<View>(R.id.mainRoot)
+            val scrollRoot = findViewById<View>(R.id.svRoot)
+            val overlayV = findViewById<View>(R.id.paramOverlay)
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainRoot) { _, insets ->
+                val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
+                val bottom = maxOf(bars.bottom, ime.bottom)
+                scrollRoot.setPadding(0, bars.top, 0, bottom)
+                overlayV.setPadding(0, bars.top, 0, bottom)
+                insets
+            }
+            androidx.core.view.ViewCompat.requestApplyInsets(mainRoot)
+        }
         // 卡片顶距只由卡片自己的 paddingTop 决定（把"卡片里第一个元素"的上边距清零，避免两者叠加）
         LayoutFix.flattenCardFirstTop(window.decorView, dp(8))
         store = Store(this)
@@ -461,6 +479,8 @@ class MainActivity : AppCompatActivity() {
         val c = Skin.colors(this)
         Skin.applyWindow(this, c)
         Skin.apply(window.decorView, c)
+        // 状态栏透明：壁纸铺到状态栏后面；无壁纸时露出的窗口底色 = 主题底色
+        runCatching { window.statusBarColor = Color.TRANSPARENT }
         Wp.applySlot(this, wpImg, wpScrim, store.wpMain, store.scrimMain, c.bg)
         lockWallpaperHeight()
         // 下拉浮层：底色 / 描边 / 宽度 跟随主题（音色选择器已改为自绘，见 showVoicePickerPopup）
@@ -581,18 +601,19 @@ class MainActivity : AppCompatActivity() {
         walk(card)
     }
 
-    /** 计算参数浮卡的落点并滑入（不参与布局，临时盖住屏幕一部分；点卡片外收回） */
+    /** 计算参数浮卡的落点并滑入：固定居中（不随首页滚动位置变化）；内容超出可上下滚动 */
     private fun showParamsCard(fromLeft: Boolean) {
         if (paramsShown || !::paramOverlay.isInitialized) return
         val root = findViewById<View>(R.id.mainRoot) ?: return
         val overlay = paramOverlay
         val card = cardParams
-        val anchor = findViewById<View>(R.id.paramAnchor) ?: return
+        val scroll = paramScroll
+        val wrap = paramScrollWrap
         val w = root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
         val margin = dp(14)
         val cardW = (w - margin * 2).coerceAtLeast(1)
         card.animate().cancel()
-        card.layoutParams = android.widget.FrameLayout.LayoutParams(
+        card.layoutParams = LinearLayout.LayoutParams(
             cardW, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
             leftMargin = margin
@@ -603,14 +624,14 @@ class MainActivity : AppCompatActivity() {
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
         val cardH = card.measuredHeight
-        val aLoc = IntArray(2)
-        anchor.getLocationOnScreen(aLoc)
-        val rLoc = IntArray(2)
-        root.getLocationOnScreen(rLoc)
-        val desiredTop = aLoc[1] - rLoc[1] + dp(10)
-        val maxTop = (root.height - cardH - dp(8)).coerceAtLeast(dp(8))
-        val top = desiredTop.coerceIn(dp(8), maxTop)
-        (card.layoutParams as android.widget.FrameLayout.LayoutParams).topMargin = top
+        val availH = (root.height - overlay.paddingTop - overlay.paddingBottom).coerceAtLeast(1)
+        val topPad = if (cardH + dp(20) <= availH) {
+            ((availH - cardH) / 2).coerceAtLeast(dp(8))
+        } else {
+            dp(12)      // 内容高于可视区：贴顶显示，内部 ScrollView 上下滚动
+        }
+        wrap.setPadding(0, topPad, 0, dp(16))
+        scroll.scrollTo(0, 0)
         card.visibility = View.VISIBLE
         overlay.visibility = View.VISIBLE
         paramsShown = true
@@ -856,9 +877,21 @@ class MainActivity : AppCompatActivity() {
         // 参数卡片：默认隐藏（不占文档流），从左右边缘内滑呼出为白色浮卡；点卡片外收起
         cardParams = findViewById(R.id.cardParams)
         paramOverlay = findViewById(R.id.paramOverlay)
+        paramScroll = findViewById(R.id.paramScroll)
+        paramScrollWrap = findViewById(R.id.paramScrollWrap)
         cardParams.isClickable = true
         cardParams.setOnClickListener { /* 吃掉卡片内空白处点击，避免穿透到遮罩关闭 */ }
         paramOverlay.setOnClickListener { hideParamsCard() }
+        paramScroll.setOnTouchListener { _, ev ->
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                val r = android.graphics.Rect()
+                val ok = cardParams.getGlobalVisibleRect(r)
+                if (!ok || !r.contains(ev.rawX.toInt(), ev.rawY.toInt())) {
+                    hideParamsCard()
+                    true
+                } else false
+            } else false
+        }
         styleParamsCardWhite()
 
         // 点按反馈：小按钮 = 水波（记录卡里另有"留痕"），主行动 = 水波 + 下沉
@@ -3147,7 +3180,7 @@ class MainActivity : AppCompatActivity() {
             val tv = TextView(this)
             tv.text = label
             tv.setTextColor(tint)
-            tv.textSize = recScale(17.25f)      // 15sp × 1.15，并跟随记录字号设置
+            tv.textSize = recScale(14.7f)      // 相对上一版 17.25 缩小 15%，保留内外层级；仍跟随记录字号设置
             row.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             row.isClickable = true
             row.isFocusable = true
@@ -3329,7 +3362,7 @@ class MainActivity : AppCompatActivity() {
             val tv = TextView(this)
             tv.text = name + if (note.isEmpty()) "" else "    " + note
             tv.setTextColor(c.txt)
-            tv.textSize = recScale(17.25f)      // 15sp × 1.15，并跟随记录字号设置
+            tv.textSize = recScale(14.7f)      // 相对上一版 17.25 缩小 15%，保留内外层级；仍跟随记录字号设置
             r.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             val act = TextView(this)
             act.text = action

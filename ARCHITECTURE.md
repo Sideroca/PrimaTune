@@ -48,8 +48,8 @@ Android 原生（**Kotlin + View，无 Compose**）。**"轻内核、重前端"�
 - **备份**：`Backup.kt` zip = 记录/音频/自建音色/收藏/试听模板 + manifest；**不含 API Key**；恢复只增不删；设置记录页底部显示记录数/占用/上次备份。
 - **多语言**：`Loc`（AppCompat **per-app locale**）+ `Store.lang`；文案在 `res/values*/strings.xml`（默认中文）。首次安装走 `WelcomeActivity` 选语言。
 - **自定义模型**：`Store.customModels(providerId)`（`models_<providerId>`）按厂商保存用户手动添加的新模型；`TtsProviders.modelsOf/modelDisplays(providerId, custom)` 合并内置+自定义；主页/设置页都有「＋ 添加模型…」（`ModelAddDialog`），备份也包含（`custom_models.json`）。
-- **首页参数浮卡**：`cardParams` 常驻 `paramOverlay` 全屏浮层（默认 GONE，不占布局）；左右边缘内滑呼出（`MainActivity.dispatchTouchEvent` 手势），点卡片外收回；固定白底深字，`tag="skin:skip"` 让 `Skin` 跳过该子树（`styleParamsCardWhite()` 自管配色）。
-- **壁纸/取景**：主页/设置页壁纸层固定为无 IME 时的窗口高度（`lockWallpaperHeight()`，避免键盘弹出触发 centerCrop 上移）；`CropActivity` 采样解码 + EXIF，并带遮罩/卡片浓度实时滑杆（`CropView.setMapping(...)` 剪影联动，确认才写 Store）。
+- **首页参数浮卡**：`cardParams` 常驻 `paramOverlay` 全屏浮层（默认 GONE，不占布局）；内部包 `paramScroll` / `paramScrollWrap`（内容超高可上下滚动）；左右边缘内滑呼出（`MainActivity.dispatchTouchEvent` 手势），固定垂直居中、点卡片外收回；固定白底深字，`tag="skin:skip"` 让 `Skin` 跳过该子树（`styleParamsCardWhite()` 自管配色）。
+- **壁纸/取景**：主页/设置页 `WindowCompat.setDecorFitsSystemWindows(window,false)` + insets 避让（壁纸铺到状态栏后，状态栏透明）；壁纸层固定为无 IME 时的窗口高度（`lockWallpaperHeight()`，避免键盘弹出触发 centerCrop 上移）；`CropActivity` 采样解码 + EXIF，并带遮罩/卡片浓度实时滑杆（`CropView.setMapping(...)` 剪影联动，确认才写 Store）。
 
 ## 存储与文件
 - 偏好：`SharedPreferences("vt")`（见 `Store`）；语言键 `lang`；主题 / 壁纸 / 厂商 Key 等。

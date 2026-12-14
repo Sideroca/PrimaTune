@@ -202,7 +202,7 @@
                     android:hint="@string/hint_input_text"
                     android:importantForAutofill="no"
                     android:inputType="textMultiLine"
-                    android:minLines="5" />
+                    android:minLines="7" />
 
                 <!-- 「译」「润」已下移：与「情绪 / 风格指令」标签同一水平线（见下方操作行） -->
 
@@ -478,7 +478,7 @@
             android:layout_marginTop="16dp"
             android:layout_marginBottom="20dp"
             android:gravity="center"
-            android:text="v1.10.5 · deepseek-v4.1-flash∠( ᐛ 」∠)_"
+            android:text="v1.10.6 · deepseek-v4.1-flash∠( ᐛ 」∠)_"
             android:textColor="@color/hint"
             android:textSize="11sp" />
     </LinearLayout>
@@ -494,10 +494,26 @@
         android:focusable="true"
         android:visibility="gone">
 
-        <!-- 参数卡片（悬浮白卡） -->
-        <LinearLayout
-            android:id="@+id/cardParams"
-            style="@style/VtCard">
+        <ScrollView
+            android:id="@+id/paramScroll"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:fillViewport="false"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/paramScrollWrap"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clipChildren="false"
+                android:orientation="vertical">
+
+                <!-- 参数卡片（悬浮白卡） -->
+                <LinearLayout
+                    android:id="@+id/cardParams"
+                    style="@style/VtCard">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -767,7 +783,8 @@
                         android:textSize="13sp" />
                 </LinearLayout>
             </LinearLayout>
-        </LinearLayout>
-
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
     </FrameLayout>
 </FrameLayout>
