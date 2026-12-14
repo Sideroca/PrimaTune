@@ -134,15 +134,20 @@ object TtsProviders {
 
     fun idOf(text: String): String = text.substringBefore("    ").trim()
 
-    /** 该厂家的模型清单（自动补全用） */
-    fun modelsOf(providerId: String?): List<String> = byId(providerId)?.models ?: emptyList()
+    /** 该厂家的模型清单（自动补全用；接上用户手动添加的新模型） */
+    fun modelsOf(providerId: String?, custom: List<String> = emptyList()): List<String> {
+        val builtIn = byId(providerId)?.models ?: emptyList()
+        return (builtIn + custom).distinct()
+    }
 
-    /** 某厂商的模型下拉项文字：百炼带「系列 · 说明」，其他家只有 id */
-    fun modelDisplays(providerId: String?): List<String> {
-        val p = byId(providerId) ?: return emptyList()
-        return if (p.shape == "dashscope")
+    /** 某厂商的模型下拉项文字：百炼带「系列 · 说明」，其他家只有 id；自定义模型排最后 */
+    fun modelDisplays(providerId: String?, custom: List<String> = emptyList()): List<String> {
+        val p = byId(providerId)
+        val base = if (p == null) emptyList<String>()
+        else if (p.shape == "dashscope")
             TtsModels.all.filter { it.id in p.models }.map { TtsModels.display(it) }
         else p.models
+        return (base + custom).distinct()
     }
 
     /** 从下拉文字取回模型 id（两种形态通用） */

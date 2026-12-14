@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.media.MediaMetadataRetriever
@@ -23,10 +24,14 @@ import android.text.InputType
 import android.text.TextWatcher
 import android.util.Base64
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
+import android.widget.AutoCompleteTextView
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.HorizontalScrollView
@@ -120,8 +125,8 @@ class MainActivity : AppCompatActivity() {
     /** 快速删除（整框 / 整版清空）判定：单次按住删除键连续删除 ≥1.8s；中断超过该间隔即视为松开 */
     private val HOLD_DEL_MS = 1800L
     private val HOLD_DEL_GAP_MS = 600L
-    /** 模型下拉当前对应的厂商（避免重复重设 adapter 把展开的下拉关掉） */
-    private var modelAdapterProvider: String? = null
+    /** 模型下拉当前对应的厂商 + 自定义模型签名（避免重复重设 adapter 把展开的下拉关掉） */
+    private var modelAdapterKey: String? = null
     private val customVoices = mutableListOf<CustomVoice>()
 
     // 建音色（声音复刻）
@@ -277,6 +282,19 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnClearHistory: TextView
     private lateinit var llHistoryTitle: LinearLayout
     private lateinit var tvHistoryTitle: TextView
+    /** 参数卡片（已从文档流移到悬浮层 paramOverlay；底色固定白） */
+    private lateinit var cardParams: LinearLayout
+    private lateinit var paramOverlay: android.widget.FrameLayout
+    private var paramsShown = false
+    private var paramsFromLeft = true
+    /** 边缘内滑呼出参数卡片的手势状态 */
+    private var edgeArmed = false
+    private var edgeFromLeft = true
+    private var edgeStartX = 0f
+    private var edgeStartY = 0f
+    private var edgeTriggered = false
+    /** 壁纸固定高度（防止 IME 弹出导致 window 缩高、centerCrop 重新缩放使壁纸“上跑”） */
+    private var wpLockedHeight = 0
     private lateinit var llHistory: LinearLayout
 
     // ---------------------------------------------------------------- 生命周期
@@ -444,6 +462,7 @@ class MainActivity : AppCompatActivity() {
         Skin.applyWindow(this, c)
         Skin.apply(window.decorView, c)
         Wp.applySlot(this, wpImg, wpScrim, store.wpMain, store.scrimMain, c.bg)
+        lockWallpaperHeight()
         // 下拉浮层：底色 / 描边 / 宽度 跟随主题（音色选择器已改为自绘，见 showVoicePickerPopup）
         val ddw = resources.displayMetrics.widthPixels - dp(28)
         ivVoiceInd.indicatorColor = runCatching { Color.parseColor(store.indicatorColor) }
@@ -488,6 +507,221 @@ class MainActivity : AppCompatActivity() {
         btnTranslate.background = glassBg()
         btnTranslate.tag = "bg:keep"
         syncTransEngineUi()      // 「翻译方式」那行：显示当前实际走哪家（LLM / 免费接口）
+        styleParamsCardWhite()   // 白卡自管配色（Skin 会跳过这棵子树）
+    }
+
+    /** 参数浮卡固定白底 + 深色字（不跟主题换色；Skin 用 tag=skin:skip 跳过这棵子树） */
+    private fun styleParamsCardWhite() {
+        if (!::cardParams.isInitialized) return
+        val card = cardParams
+        val c = Skin.colors(this)
+        val dark = 0xFF1F2329.toInt()
+        val sub = 0xFF5F6673.toInt()
+        val hint = 0xFF9AA1AC.toInt()
+        val inputBg = 0xFFF5F6F8.toInt()
+        val line = 0xFFDCE0E6.toInt()
+        val btnBg = 0xFFEEF0F3.toInt()
+        val acc = c.acc
+        card.tag = "skin:skip"
+        card.background = Skin.shapeDp(this, 0xFFFFFFFF.toInt(), 0xFFE3E6EB.toInt(), 18f, 100, 1f)
+        card.elevation = dp(10).toFloat()
+        fun walk(v: View) {
+            when (v) {
+                is SeekBar -> {
+                    v.progressTintList = ColorStateList.valueOf(acc)
+                    v.progressBackgroundTintList = ColorStateList.valueOf(line)
+                    v.thumbTintList = ColorStateList.valueOf(acc)
+                }
+                is CheckBox -> {
+                    v.setTextColor(dark)
+                    v.buttonTintList = ColorStateList.valueOf(acc)
+                }
+                is Spinner -> {
+                    v.background = Skin.shapeDp(this, inputBg, line, 10f, 100, 1f)
+                    v.tag = "bg:keep"
+                    v.setPopupBackgroundDrawable(Skin.shapeDp(this, 0xFFFFFFFF.toInt(), line, 12f, 100, 1f))
+                }
+                is AutoCompleteTextView -> {
+                    v.setTextColor(dark)
+                    v.setHintTextColor(hint)
+                    v.background = Skin.shapeDp(this, inputBg, line, 10f, 100, 1f)
+                    v.tag = "bg:keep"
+                    v.setDropDownBackgroundDrawable(Skin.shapeDp(this, c.card, c.line, 12f, 100, 1f))
+                }
+                is EditText -> {
+                    v.setTextColor(dark)
+                    v.setHintTextColor(hint)
+                    v.background = Skin.shapeDp(this, inputBg, line, 10f, 100, 1f)
+                    v.tag = "bg:keep"
+                }
+                is TextView -> {
+                    when (v.id) {
+                        R.id.btnDice, R.id.btnAddModel, R.id.btnTranslate -> {
+                            v.setTextColor(dark)
+                            v.background = Skin.shapeDp(this, btnBg, line, 10f, 100, 1f)
+                            v.tag = "bg:keep"
+                        }
+                        R.id.tvAdvanced -> {
+                            v.setTextColor(sub)
+                            v.background = null
+                        }
+                        R.id.etLangHints, R.id.tvTransEngine, R.id.tvTransTarget -> {
+                            v.setTextColor(dark)
+                            v.setHintTextColor(hint)
+                            v.background = Skin.shapeDp(this, inputBg, line, 10f, 100, 1f)
+                            v.tag = "bg:keep"
+                        }
+                        R.id.tvParamNote -> v.setTextColor(sub)
+                        else -> v.setTextColor(dark)
+                    }
+                }
+            }
+            if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(card)
+    }
+
+    /** 计算参数浮卡的落点并滑入（不参与布局，临时盖住屏幕一部分；点卡片外收回） */
+    private fun showParamsCard(fromLeft: Boolean) {
+        if (paramsShown || !::paramOverlay.isInitialized) return
+        val root = findViewById<View>(R.id.mainRoot) ?: return
+        val overlay = paramOverlay
+        val card = cardParams
+        val anchor = findViewById<View>(R.id.paramAnchor) ?: return
+        val w = root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val margin = dp(14)
+        val cardW = (w - margin * 2).coerceAtLeast(1)
+        card.animate().cancel()
+        card.layoutParams = android.widget.FrameLayout.LayoutParams(
+            cardW, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            leftMargin = margin
+            rightMargin = margin
+        }
+        card.measure(
+            View.MeasureSpec.makeMeasureSpec(cardW, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val cardH = card.measuredHeight
+        val aLoc = IntArray(2)
+        anchor.getLocationOnScreen(aLoc)
+        val rLoc = IntArray(2)
+        root.getLocationOnScreen(rLoc)
+        val desiredTop = aLoc[1] - rLoc[1] + dp(10)
+        val maxTop = (root.height - cardH - dp(8)).coerceAtLeast(dp(8))
+        val top = desiredTop.coerceIn(dp(8), maxTop)
+        (card.layoutParams as android.widget.FrameLayout.LayoutParams).topMargin = top
+        card.visibility = View.VISIBLE
+        overlay.visibility = View.VISIBLE
+        paramsShown = true
+        paramsFromLeft = fromLeft
+        styleParamsCardWhite()
+        val distance = cardW + margin + dp(48)
+        card.translationX = if (fromLeft) -distance.toFloat() else distance.toFloat()
+        card.alpha = 0f
+        card.animate()
+            .translationX(0f)
+            .alpha(1f)
+            .setDuration(190)
+            .setInterpolator(DecelerateInterpolator(1.6f))
+            .start()
+    }
+
+    private fun hideParamsCard() {
+        if (!paramsShown || !::paramOverlay.isInitialized) return
+        paramsShown = false
+        val card = cardParams
+        val overlay = paramOverlay
+        card.animate().cancel()
+        val w = card.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val distance = (w + dp(60)).toFloat()
+        val toX = if (paramsFromLeft) -distance else distance
+        card.animate()
+            .translationX(toX)
+            .alpha(0f)
+            .setDuration(150)
+            .setInterpolator(AccelerateInterpolator())
+            .withEndAction {
+                if (!paramsShown) {
+                    overlay.visibility = View.GONE
+                    card.translationX = 0f
+                    card.alpha = 1f
+                }
+            }
+            .start()
+        hideImeAndClearFocus()
+    }
+
+    private fun hideParamsCardInstant() {
+        if (!::paramOverlay.isInitialized) return
+        paramsShown = false
+        cardParams.animate().cancel()
+        cardParams.translationX = 0f
+        cardParams.alpha = 1f
+        paramOverlay.visibility = View.GONE
+    }
+
+    /** 壁纸按“键盘未弹出时的整屏高度”固定渲染，IME 弹出只从底部被遮住，图片不会再重新 centerCrop 上移 */
+    private fun lockWallpaperHeight() {
+        val root = findViewById<View>(R.id.mainRoot) ?: return
+        if (wpLockedHeight <= 0) {
+            if (root.height > 0) wpLockedHeight = root.height
+            else { root.post { lockWallpaperHeight() }; return }
+        }
+        fun applyH(v: View?) {
+            v ?: return
+            val lp = v.layoutParams ?: return
+            if (lp.height != wpLockedHeight) {
+                lp.height = wpLockedHeight
+                v.layoutParams = lp
+            }
+        }
+        applyH(wpImg)
+        applyH(wpScrim)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (edgeTriggered) {
+            if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                edgeTriggered = false
+            }
+            return true
+        }
+        if (::store.isInitialized && ::paramOverlay.isInitialized && !paramsShown) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    val edge = dp(22)
+                    val w = resources.displayMetrics.widthPixels
+                    edgeArmed = false
+                    if (ev.x <= edge) {
+                        edgeArmed = true; edgeFromLeft = true
+                        edgeStartX = ev.x; edgeStartY = ev.y
+                    } else if (ev.x >= w - edge) {
+                        edgeArmed = true; edgeFromLeft = false
+                        edgeStartX = ev.x; edgeStartY = ev.y
+                    }
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (edgeArmed) {
+                        val dx = ev.x - edgeStartX
+                        val dy = ev.y - edgeStartY
+                        if (Math.abs(dx) > dp(26) && Math.abs(dx) > Math.abs(dy) * 1.2f) {
+                            if ((edgeFromLeft && dx > 0) || (!edgeFromLeft && dx < 0)) {
+                                edgeArmed = false
+                                edgeTriggered = true
+                                showParamsCard(edgeFromLeft)
+                                return true
+                            }
+                        }
+                        if (Math.abs(dy) > dp(40) && Math.abs(dy) > Math.abs(dx) * 1.5f) {
+                            edgeArmed = false
+                        }
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> edgeArmed = false
+            }
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     private fun bindViews() {
@@ -584,6 +818,10 @@ class MainActivity : AppCompatActivity() {
         })
         // 模型：点击/聚焦即弹下拉（当前厂商的模型清单；也可直接手输）
         updateModelAdapter(force = true)
+        findViewById<TextView>(R.id.btnAddModel)?.let { b ->
+            fx(b)
+            b.setOnClickListener { openAddModelDialog() }
+        }
         etApiKey = findViewById(R.id.etApiKey)
         // 高级参数里的 API 密钥：改完即生效（与设置页共用同一个本机存档）
         etApiKey.setText(store.apiKey)
@@ -614,6 +852,14 @@ class MainActivity : AppCompatActivity() {
         llHistory = findViewById(R.id.llHistory)
         llHistoryTitle = findViewById(R.id.llHistoryTitle)
         tvHistoryTitle = findViewById(R.id.tvHistoryTitle)
+
+        // 参数卡片：默认隐藏（不占文档流），从左右边缘内滑呼出为白色浮卡；点卡片外收起
+        cardParams = findViewById(R.id.cardParams)
+        paramOverlay = findViewById(R.id.paramOverlay)
+        cardParams.isClickable = true
+        cardParams.setOnClickListener { /* 吃掉卡片内空白处点击，避免穿透到遮罩关闭 */ }
+        paramOverlay.setOnClickListener { hideParamsCard() }
+        styleParamsCardWhite()
 
         // 点按反馈：小按钮 = 水波（记录卡里另有"留痕"），主行动 = 水波 + 下沉
         listOf<View>(btnSettings, btnCreateVoice, btnDice, btnCancel, btnPlay,
@@ -664,6 +910,7 @@ class MainActivity : AppCompatActivity() {
         btnRole.setOnClickListener { openRoleDialog() }
         // 「译」：直接按"高级参数里选好的语言"翻译（不再看文本框空不空——那正是旧机制的病根）
         btnYi.setOnClickListener { translateText() }
+        styleParamsCardWhite()
     }
 
     /** 润色：把文本框内容交给 LLM 润色成"适合朗读的稿子"，原地替换 */
@@ -1292,8 +1539,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 下拉浮层适配器：浮层条目文字颜色跟随主题（其余沿用系统样式） */
-    private class ThemedSpinnerAdapter(ctx: Context, items: List<String>) :
-        ArrayAdapter<String>(ctx, android.R.layout.simple_spinner_item, items) {
+    private class ThemedSpinnerAdapter(
+        ctx: Context, items: List<String>, private val fixedInk: Int? = null
+    ) : ArrayAdapter<String>(ctx, android.R.layout.simple_spinner_item, items) {
         init {
             setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         }
@@ -1303,8 +1551,8 @@ class MainActivity : AppCompatActivity() {
             // ⚠️ 显式声明角色（Skin.setRole）：否则换主题后 Skin 认不出它的字色角色 → 字色**停在旧主题**
             //（症状：深色主题下格式那行仍是黑字）
             (v as? TextView)?.let {
-                it.setTextColor(Skin.colors(parent.context).txt)
-                Skin.setRole(it, "txt")
+                it.setTextColor(fixedInk ?: Skin.colors(parent.context).txt)
+                if (fixedInk == null) Skin.setRole(it, "txt")
             }
             pressFx(v, parent)
             return v
@@ -1313,8 +1561,8 @@ class MainActivity : AppCompatActivity() {
         override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
             val v = super.getDropDownView(position, convertView, parent)
             (v as? TextView)?.let {
-                it.setTextColor(Skin.colors(v.context).txt)
-                Skin.setRole(it, "txt")
+                it.setTextColor(fixedInk ?: Skin.colors(v.context).txt)
+                if (fixedInk == null) Skin.setRole(it, "txt")
             }
             // 下拉卡片里的每一项也给点按反馈：水波 + 留痕（留痕画在它所在的那个列表上）
             TapFx.press(v, Skin.colors(v.context).acc, rootAtTouch = { (v.parent as? View) })
@@ -1347,7 +1595,7 @@ class MainActivity : AppCompatActivity() {
         val sub = formats.filter { it.key in sup }.ifEmpty { formats }
         val keep = fmtList.getOrNull(spFormat.selectedItemPosition)?.key
         fmtList = sub
-        spFormat.adapter = ThemedSpinnerAdapter(this, sub.map { it.label })
+        spFormat.adapter = ThemedSpinnerAdapter(this, sub.map { it.label }, fixedInk = 0xFF1F2329.toInt())
         val idx = sub.indexOfFirst { it.key == keep }.let { if (it >= 0) it else 0 }
         spFormat.setSelection(idx)
     }
@@ -1600,13 +1848,14 @@ class MainActivity : AppCompatActivity() {
         updateModelAdapter()
     }
 
-    /** 主页「模型」下拉：当前厂商的模型清单（点一下/聚焦就展开；也可直接手输） */
+    /** 主页「模型」下拉：当前厂商的模型清单 + 用户手动添加的新模型（点一下/聚焦就展开；也可直接手输） */
     private fun updateModelAdapter(force: Boolean = false) {
         val ac = etModel as? android.widget.AutoCompleteTextView ?: return
         val pid = store.providerId
-        if (!force && modelAdapterProvider == pid) return
-        modelAdapterProvider = pid
-        ac.setAdapter(ContainsAdapter(this, TtsProviders.modelDisplays(pid)))
+        val key = pid + "|" + store.customModels(pid).joinToString(",")
+        if (!force && modelAdapterKey == key) return
+        modelAdapterKey = key
+        ac.setAdapter(ContainsAdapter(this, TtsProviders.modelDisplays(pid, store.customModels(pid))))
         ac.threshold = 0
         ac.setOnClickListener { showModelDropdown(ac) }
         ac.setOnFocusChangeListener { _, has -> if (has) showModelDropdown(ac) }
@@ -1614,10 +1863,33 @@ class MainActivity : AppCompatActivity() {
 
     /** 每次展开前重设 adapter：避免上次输入/选择把清单过滤成只剩当前一项 */
     private fun showModelDropdown(ac: android.widget.AutoCompleteTextView) {
-        if (store.providerId != modelAdapterProvider) updateModelAdapter(force = true)
-        ac.setAdapter(ContainsAdapter(this, TtsProviders.modelDisplays(store.providerId)))
+        val pid = store.providerId
+        val key = pid + "|" + store.customModels(pid).joinToString(",")
+        if (key != modelAdapterKey) updateModelAdapter(force = true)
+        ac.setAdapter(ContainsAdapter(this, TtsProviders.modelDisplays(pid, store.customModels(pid))))
         ac.threshold = 0
         ac.showDropDown()
+    }
+
+    /** 「添加模型」：把公司新出的模型 ID 加进当前厂商的模型列表（持久保存，下拉直接可见） */
+    private fun openAddModelDialog() {
+        ModelAddDialog.show(this, store) { added, removed ->
+            updateModelAdapter(force = true)
+            if (added != null) {
+                store.lastModel = added
+                setModelField(added)
+                syncVoiceUi()
+            } else if (removed != null) {
+                val cur = TtsProviders.modelIdOf(etModel.text.toString().trim())
+                if (cur == removed) {
+                    val models = TtsProviders.modelsOf(store.providerId, store.customModels(store.providerId))
+                    val fallback = models.firstOrNull().orEmpty()
+                    store.lastModel = fallback
+                    setModelField(fallback)
+                    syncVoiceUi()
+                }
+            }
+        }
     }
 
     private fun selectedVoiceId(): String =
@@ -2186,14 +2458,16 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val currentModel = TtsProviders.modelIdOf(etModel.text.toString().trim())
-        val model = when {
+        val firstModel = TtsProviders.modelsOf(pid, store.customModels(pid)).firstOrNull().orEmpty()
+        var model = when {
             pid == VoiceProviders.BAILIAN && voiceId.startsWith("cosyvoice-") &&
                 currentModel.startsWith("cosyvoice-") -> currentModel
             pid == VoiceProviders.BAILIAN && voiceId.startsWith("cosyvoice-") -> "cosyvoice-v3.5-plus"
             pid == store.providerId && currentModel.isNotBlank() -> currentModel
-            !prov?.models.isNullOrEmpty() -> prov!!.models.first()
+            firstModel.isNotBlank() -> firstModel
             else -> store.lastModel
         }
+        if (model.isBlank()) model = firstModel
         if (model.isBlank() && prov?.shape != "system") {
             toast(getString(R.string.voice_preview_fail, getString(R.string.label_model)))
             return
@@ -3928,6 +4202,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        hideParamsCardInstant()
         hideImeAndClearFocus()
     }
 

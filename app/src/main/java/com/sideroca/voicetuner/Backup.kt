@@ -24,12 +24,13 @@ import java.util.zip.ZipOutputStream
  */
 object Backup {
 
-    data class Result(val takes: Int, val voices: Int, val favorites: Int, val audio: Int, val previews: Int)
+    data class Result(val takes: Int, val voices: Int, val favorites: Int, val audio: Int, val previews: Int, val models: Int = 0)
 
     private const val MANIFEST = "manifest.json"
     private const val TAKES = "takes.json"
     private const val VOICES = "custom_voices.json"
     private const val FAVS = "favorites.json"
+    private const val MODELS = "custom_models.json"
     private const val AUDIO_PREFIX = "audio/"
     private const val PREVIEW_PREFIX = "previews/"
 
@@ -41,6 +42,13 @@ object Backup {
         val takesArr = JSONArray().apply { takes.forEach { put(it.toJson()) } }
         val voicesArr = JSONArray().apply { voices.forEach { put(it.toJson()) } }
         val favArr = JSONArray().apply { favs.forEach { put(it) } }
+        val customModels = store.exportCustomModels()
+        val modelsJson = JSONObject().apply {
+            for ((pid, list) in customModels) {
+                put(pid, JSONArray().apply { list.forEach { put(it) } })
+            }
+        }
+        val modelCount = customModels.values.sumOf { it.size }
 
         val version = runCatching {
             ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName
@@ -73,11 +81,13 @@ object Backup {
                         put("voices", voices.size)
                         put("favorites", favs.size)
                         put("previews", previews.size)
+                        put("models", modelCount)
                     }.toString(2)
                 )
                 putText(TAKES, takesArr.toString())
                 putText(VOICES, voicesArr.toString())
                 putText(FAVS, favArr.toString())
+                putText(MODELS, modelsJson.toString())
 
                 val added = HashSet<String>()
                 for (t in takes) {
@@ -98,13 +108,14 @@ object Backup {
                 }
             }
         }
-        return Result(takes.size, voices.size, favs.size, audioCount, previewCount)
+        return Result(takes.size, voices.size, favs.size, audioCount, previewCount, modelCount)
     }
 
     fun import(ctx: Context, store: Store, uri: Uri): Result {
         var takesText: String? = null
         var voicesText: String? = null
         var favText: String? = null
+        var modelsText: String? = null
         val audioNames = HashSet<String>()
         val previewNames = HashSet<String>()
 
@@ -119,6 +130,7 @@ object Backup {
                         name == TAKES -> takesText = zip.readBytes().toString(Charsets.UTF_8)
                         name == VOICES -> voicesText = zip.readBytes().toString(Charsets.UTF_8)
                         name == FAVS -> favText = zip.readBytes().toString(Charsets.UTF_8)
+                        name == MODELS -> modelsText = zip.readBytes().toString(Charsets.UTF_8)
                         !e.isDirectory && name.startsWith(AUDIO_PREFIX) -> {
                             val f = store.restoreAudioFile(name, zip)
                             if (f != null) audioNames.add(f.name)
@@ -182,6 +194,23 @@ object Backup {
         }
         if (addedFavs > 0) store.favTakes = favs
 
-        return Result(addedTakes, addedVoices, addedFavs, audioNames.size, previewNames.size)
+        // 用户手动添加的模型：按厂商合并，只增不删
+        var addedModels = 0
+        if (!modelsText.isNullOrBlank()) {
+            runCatching {
+                val obj = JSONObject(modelsText!!)
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val pid = keys.next()
+                    val arr = obj.optJSONArray(pid) ?: continue
+                    for (i in 0 until arr.length()) {
+                        val m = arr.optString(i).trim()
+                        if (m.isNotEmpty() && store.importCustomModel(pid, m)) addedModels++
+                    }
+                }
+            }
+        }
+
+        return Result(addedTakes, addedVoices, addedFavs, audioNames.size, previewNames.size, addedModels)
     }
 }

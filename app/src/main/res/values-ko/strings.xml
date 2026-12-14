@@ -137,6 +137,17 @@
     <string name="label_api_key">API 키 (sk-ws-…; 기기 저장, 즉시 적용)</string>
     <string name="hint_api_key">sk-ws-… (탭하면 사용한 키 표시)</string>
     <string name="hint_model">모델 ID (예: cosyvoice-v3.5-plus)</string>
+    <string name="btn_add_model">＋ 모델 추가…</string>
+    <string name="model_add_title">모델 추가(%1$s)</string>
+    <string name="model_add_note">「%1$s」의 모델 드롭다운 목록에 추가합니다. 새 모델이 나와도 앱 업데이트를 기다리지 않고 추가할 수 있습니다.</string>
+    <string name="model_add_hint">새 모델 ID (예: cosyvoice-v4)</string>
+    <string name="model_add_custom_section">수동으로 추가한 모델</string>
+    <string name="model_add_btn">추가</string>
+    <string name="model_add_empty">모델 ID를 입력하세요</string>
+    <string name="model_add_space">모델 ID에는 공백이나 줄바꿈을 포함할 수 없습니다</string>
+    <string name="model_add_exists">이 모델은 이미 목록에 있습니다</string>
+    <string name="model_add_success">모델 추가됨: %1$s</string>
+    <string name="model_add_removed">모델 제거됨: %1$s</string>
     <string name="label_langhints">언어 (탭하여 선택, 다중)</string>
     <string name="hint_langhints">언어 선택… (중국어 / 영어 / 일본어…)</string>
     <string name="label_extra">추가 파라미터 (JSON, 공급자별 병합)</string>
@@ -190,6 +201,8 @@
     <string name="sec_theme">테마 색상(눌러서 변경)</string>
     <string name="label_wp_main">메인 화면 배경화면</string>
     <string name="btn_pick_image">이미지 선택</string>
+    <string name="crop_confirm_icon">아이콘으로 확인</string>
+    <string name="crop_confirm_wall">배경으로 확인</string>
     <string name="btn_clear_wp">지우기</string>
     <string name="wp_unset">미설정</string>
     <string name="label_scrim">마스크</string>

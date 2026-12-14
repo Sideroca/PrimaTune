@@ -215,7 +215,10 @@ class SettingsActivity : AppCompatActivity() {
         super.onResume()
         applyLook()
         // Store = 唯一数据源：只**重建已建过的页**（没切到过的页不必建，省一次卡顿）
-        if (pageBuilt[0]) buildProviders()
+        if (pageBuilt[0]) {
+            buildProviders()
+            installModelPicker(store.providerId)
+        }
         if (pageBuilt[1]) buildVoices()
         if (pageBuilt[3]) buildRecords()
         refreshBackupStats()
@@ -231,6 +234,7 @@ class SettingsActivity : AppCompatActivity() {
             tag = "bg:keep"
         }
         Wp.applySlot(this, wpImg, wpScrim, store.wpPage, store.scrimPage, c.bg)
+        lockWallpaperHeight()
         // 坞与保存键不在 Skin 的"角色"体系里 → 必须在 Skin.apply 之后显式上色，才不会被它盖掉
         styleDock(c)
         styleDropdowns(c)
@@ -405,6 +409,27 @@ class SettingsActivity : AppCompatActivity() {
             pad.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(160)
                 .setInterpolator(android.view.animation.OvershootInterpolator(1.4f)).start()
         }
+    }
+
+    private var wpLockedHeight = 0
+
+    /** 壁纸按“键盘未弹出时的整屏高度”固定渲染：IME 弹出只从底部被遮住，图片不再重新 centerCrop 上移 */
+    private fun lockWallpaperHeight() {
+        val root = findViewById<View>(R.id.settingsRoot) ?: return
+        if (wpLockedHeight <= 0) {
+            if (root.height > 0) wpLockedHeight = root.height
+            else { root.post { lockWallpaperHeight() }; return }
+        }
+        fun applyH(v: View?) {
+            v ?: return
+            val lp = v.layoutParams ?: return
+            if (lp.height != wpLockedHeight) {
+                lp.height = wpLockedHeight
+                v.layoutParams = lp
+            }
+        }
+        applyH(wpImg)
+        applyH(wpScrim)
     }
 
     /** 三个自动补全框的下拉弹窗：浅底 + 主题描边（原来跟随系统，深色很突兀） */
@@ -866,7 +891,9 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun startBackupExport() {
-        if (store.loadTakes().isEmpty() && store.loadCustomVoices().isEmpty()) {
+        if (store.loadTakes().isEmpty() && store.loadCustomVoices().isEmpty() &&
+            store.exportCustomModels().isEmpty()
+        ) {
             Toast.makeText(this, getString(R.string.backup_empty), Toast.LENGTH_SHORT).show()
             return
         }
@@ -1709,6 +1736,10 @@ class SettingsActivity : AppCompatActivity() {
 
         fx(findViewById(R.id.btnPaste))
         fx(findViewById(R.id.btnSaveKey))
+        findViewById<TextView>(R.id.btnAddModel)?.let { b ->
+            fx(b)
+            b.setOnClickListener { openAddModelDialog() }
+        }
         findViewById<TextView>(R.id.btnPaste).setOnClickListener {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             val clip = cm?.primaryClip
@@ -1789,6 +1820,45 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    /** 程序化设置模型文字：不触发 AutoComplete 过滤（保留完整下拉清单） */
+    private fun setModelTextQuiet(v: String) {
+        (etModel as? android.widget.AutoCompleteTextView)?.setText(v, false) ?: etModel.setText(v)
+    }
+
+    /** 模型下拉：内置模型 + 用户手动添加的新模型（点一下 / 聚焦展开完整清单） */
+    private fun installModelPicker(providerId: String) {
+        val ac = etModel as? android.widget.AutoCompleteTextView ?: return
+        ac.setAdapter(ContainsAdapter(this, TtsProviders.modelDisplays(providerId, store.customModels(providerId))))
+        ac.threshold = 0
+        val showModels = {
+            val pid = store.providerId
+            ac.setAdapter(ContainsAdapter(this, TtsProviders.modelDisplays(pid, store.customModels(pid))))
+            ac.threshold = 0
+            ac.showDropDown()
+        }
+        ac.setOnClickListener { showModels() }
+        ac.setOnFocusChangeListener { _, has -> if (has) showModels() }
+    }
+
+    /** 「添加模型」：把新模型 ID 加入当前厂商的模型下拉列表并选中 */
+    private fun openAddModelDialog() {
+        ModelAddDialog.show(this, store) { added, removed ->
+            installModelPicker(store.providerId)
+            val models = TtsProviders.modelsOf(store.providerId, store.customModels(store.providerId))
+            if (added != null) {
+                store.lastModel = added
+                setModelTextQuiet(added)
+            } else if (removed != null) {
+                val cur = TtsProviders.modelIdOf(etModel.text.toString().trim())
+                if (cur == removed) {
+                    val fb = models.firstOrNull().orEmpty()
+                    store.lastModel = fb
+                    setModelTextQuiet(fb)
+                }
+            }
+        }
+    }
+
     /** 按厂商刷新：Key / 模型清单 / 业务空间显隐 / Key 标签 */
     private fun applyProvider(providerId: String) {
         val p = TtsProviders.byId(providerId) ?: return
@@ -1802,24 +1872,15 @@ class SettingsActivity : AppCompatActivity() {
             ac.setOnClickListener { ac.showDropDown() }
             ac.setOnFocusChangeListener { _, has -> if (has) ac.showDropDown() }
         }
-        (etModel as? android.widget.AutoCompleteTextView)?.let { ac ->
-            ac.setAdapter(ContainsAdapter(this, TtsProviders.modelDisplays(providerId)))
-            ac.threshold = 0
-            val showModels = {
-                ac.setAdapter(ContainsAdapter(this, TtsProviders.modelDisplays(store.providerId)))
-                ac.threshold = 0
-                ac.showDropDown()
-            }
-            ac.setOnClickListener { showModels() }
-            ac.setOnFocusChangeListener { _, has -> if (has) showModels() }
-        }
+        installModelPicker(providerId)
+        val models = TtsProviders.modelsOf(providerId, store.customModels(providerId))
         val saved = store.lastModel
-        val model = if (saved.isNotBlank() && saved in p.models) saved else p.models.firstOrNull().orEmpty()
+        val model = if (saved.isNotBlank() && saved in models) saved else models.firstOrNull().orEmpty()
         // 自定义渠道没有预设模型 → 保留用户已填的，别把输入框清空
-        if (model.isNotEmpty() || p.models.isEmpty()) {
-            if (p.models.isNotEmpty() || saved.isBlank()) etModel.setText(model)
+        if (model.isNotEmpty() || models.isEmpty()) {
+            if (models.isNotEmpty() || saved.isBlank()) setModelTextQuiet(model)
         }
-        etModel.hint = if (p.models.isEmpty()) getString(R.string.hint_model_provider) else getString(R.string.hint_model_default)
+        etModel.hint = if (models.isEmpty()) getString(R.string.hint_model_provider) else getString(R.string.hint_model_default)
 
         // 业务空间那栏：百炼 = workspace；MiniMax = GroupId（同一栏复用）
         val needGroup = isBailian || p.shape == "minimax"
@@ -2115,16 +2176,51 @@ https://github.com/Sideroca?tab=repositories""".trimIndent()
     }
 
     private fun pick(slot: String) {
-        // 优先走"系统相册"（ACTION_PICK），而不是 SAF 文件浏览器；没有相册再退回 SAF
-        val gallery = Intent(
-            Intent.ACTION_PICK,
-            android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        ).apply { type = "image/*" }
-        val i = if (gallery.resolveActivity(packageManager) != null) gallery else Intent(Intent.ACTION_GET_CONTENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "image/*"
+        launchImagePicker(if (slot == "main") REQ_MAIN else REQ_PAGE)
+    }
+
+    /** 选图：Android 13+ 优先系统照片选择器（Photo Picker），老系统退回相册 ACTION_PICK */
+    private fun launchImagePicker(requestCode: Int) {
+        val i = if (android.os.Build.VERSION.SDK_INT >= 33) {
+            val pp = Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).apply {
+                type = "image/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            if (pp.resolveActivity(packageManager) != null) pp else null
+        } else null
+        val intent = i ?: run {
+            val gallery = Intent(
+                Intent.ACTION_PICK,
+                android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            ).apply {
+                type = "image/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            if (gallery.resolveActivity(packageManager) != null) gallery
+            else Intent(Intent.ACTION_GET_CONTENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
         }
-        startActivityForResult(i, if (slot == "main") REQ_MAIN else REQ_PAGE)
+        try {
+            startActivityForResult(intent, requestCode)
+        } catch (e: Exception) {
+            toast(getString(R.string.toast_image_fail))
+        }
+    }
+
+    /** 选中图片先拷进 App 私有缓存：避免相册 URI 授权时效 / 跨 Activity 读不到；失败返回 null */
+    private fun stagePickedImage(uri: android.net.Uri): File? {
+        return try {
+            val dst = File(cacheDir, "picked_${System.currentTimeMillis()}.img")
+            contentResolver.openInputStream(uri)?.use { ins ->
+                dst.outputStream().use { out -> ins.copyTo(out) }
+            } ?: return null
+            if (dst.length() > 0L) dst else { dst.delete(); null }
+        } catch (e: Exception) {
+            null
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -2168,25 +2264,32 @@ https://github.com/Sideroca?tab=repositories""".trimIndent()
             return
         }
 
-        // ① 系统选图回来 → 先进「二次截取」页，让你决定要哪一块
+        // ① 系统选图回来 → 先拷贝到私有缓存（稳定可读）→ 进「二次截取」页
+        fun pickedUri(): android.net.Uri? =
+            data?.data ?: data?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+
         if (requestCode == REQ_ICON_PICK) {
-            val uri = data?.data ?: return
+            val uri = pickedUri() ?: return
+            val staged = stagePickedImage(uri)
+            if (staged == null) { toast(getString(R.string.toast_image_fail)); return }
             startActivityForResult(
                 Intent(this, CropActivity::class.java)
                     .putExtra(CropActivity.EXTRA_SLOT, "icon")
-                    .putExtra(CropActivity.EXTRA_URI, uri.toString()),
+                    .putExtra(CropActivity.EXTRA_SRC, staged.absolutePath),
                 REQ_CROP_ICON
             )
             return
         }
 
         if (requestCode == REQ_MAIN || requestCode == REQ_PAGE) {
-            val uri = data?.data ?: return
+            val uri = pickedUri() ?: return
+            val staged = stagePickedImage(uri)
+            if (staged == null) { toast(getString(R.string.toast_image_fail)); return }
             val slot = if (requestCode == REQ_MAIN) "main" else "page"
             startActivityForResult(
                 Intent(this, CropActivity::class.java)
                     .putExtra(CropActivity.EXTRA_SLOT, slot)
-                    .putExtra(CropActivity.EXTRA_URI, uri.toString()),
+                    .putExtra(CropActivity.EXTRA_SRC, staged.absolutePath),
                 if (slot == "main") REQ_CROP_MAIN else REQ_CROP_PAGE
             )
             return
@@ -2388,14 +2491,7 @@ https://github.com/Sideroca?tab=repositories""".trimIndent()
 
     /** 自定义：选图 → 取景(1:1) → 用那张图钉一个桌面入口 */
     private fun pickIconImage() {
-        val gallery = Intent(
-            Intent.ACTION_PICK, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        ).apply { type = "image/*" }
-        val i = if (gallery.resolveActivity(packageManager) != null) gallery
-        else Intent(Intent.ACTION_GET_CONTENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE); type = "image/*"
-        }
-        startActivityForResult(i, REQ_ICON_PICK)
+        launchImagePicker(REQ_ICON_PICK)
     }
 
     /** 语音 / 润色 两个子页 */

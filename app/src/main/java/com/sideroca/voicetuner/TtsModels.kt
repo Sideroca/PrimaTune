@@ -31,6 +31,21 @@ object TtsModels {
 
     fun byId(id: String?): M? = if (id.isNullOrBlank()) null else all.firstOrNull { it.id == id }
 
+    /**
+     * 百炼模型是否走 HTTP（Qwen-TTS 系一次性返回）。
+     * 内置目录里有就按目录；用户手动添加的新模型按命名推断：
+     *  - cosyvoice-* / qwen-audio-* → WebSocket
+     *  - 其余 qwen*-tts* → HTTP（新 Qwen-TTS 系）
+     */
+    fun isHttpTransport(modelId: String?): Boolean {
+        val m = modelId?.trim().orEmpty()
+        if (m.isEmpty()) return false
+        byId(m)?.let { return it.transport == "http" }
+        val low = m.lowercase()
+        if (low.startsWith("cosyvoice") || low.startsWith("qwen-audio")) return false
+        return low.startsWith("qwen") && low.contains("tts")
+    }
+
     /** 自动补全：空串给全部；否则按 模型 id / 系列名 / 说明 做前缀或包含匹配 */
     fun match(prefix: String): List<M> {
         val p = prefix.trim().lowercase()

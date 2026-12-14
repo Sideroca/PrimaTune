@@ -236,6 +236,47 @@ class Store(context: Context) {
         prefs.edit().putString("auth_" + id, v.trim()).apply()
     }
 
+    // ---- 用户手动添加的模型（按厂商存；公司出新模型时不用等 App 更新） ----
+
+    /** 某厂商下用户手动添加的模型 ID 列表（按添加顺序） */
+    fun customModels(providerId: String): List<String> {
+        if (providerId.isBlank()) return emptyList()
+        return (prefs.getString("models_$providerId", "") ?: "")
+            .split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    /** 添加一个自定义模型；空值/含换行/已存在（自定义或内置都算）返回 false */
+    fun addCustomModel(providerId: String, model: String): Boolean {
+        val m = model.trim()
+        if (providerId.isBlank() || m.isEmpty() || m.contains('\n') || m.any { it.isWhitespace() }) return false
+        if (TtsProviders.byId(providerId)?.models?.contains(m) == true) return false
+        val list = customModels(providerId).toMutableList()
+        if (list.any { it == m }) return false
+        list.add(m)
+        prefs.edit().putString("models_$providerId", list.joinToString("\n")).apply()
+        return true
+    }
+
+    fun removeCustomModel(providerId: String, model: String) {
+        val list = customModels(providerId).filter { it != model.trim() }
+        prefs.edit().putString("models_$providerId", list.joinToString("\n")).apply()
+    }
+
+    /** 全部自定义模型（备份用）：providerId → [模型…] */
+    fun exportCustomModels(): Map<String, List<String>> {
+        val out = LinkedHashMap<String, List<String>>()
+        val keys = prefs.all.keys.filter { it.startsWith("models_") }
+        for (k in keys) {
+            val pid = k.removePrefix("models_")
+            val list = customModels(pid)
+            if (list.isNotEmpty()) out[pid] = list
+        }
+        return out
+    }
+
+    /** 恢复备份里的自定义模型（只增不删，跳过内置已有/已存在） */
+    fun importCustomModel(providerId: String, model: String): Boolean = addCustomModel(providerId, model)
+
     /** 自定义渠道：音频返回形式 —— binary | base64:<json路径> | url */
     fun providerResp(id: String): String = prefs.getString("resp_" + id, "binary") ?: "binary"
 

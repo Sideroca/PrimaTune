@@ -2,8 +2,9 @@ package com.sideroca.voicetuner
 
 import android.app.Activity
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
@@ -12,6 +13,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import java.io.File
 import java.io.FileOutputStream
@@ -20,6 +22,9 @@ import java.io.FileOutputStream
  * 二次截取页（移植闪译 CropActivity 的极简版）：
  * 由壁纸"选择图片"进来，带 EXTRA_SLOT 区分主界面/设置页；
  * 取景框比例 = 屏幕比例；确定后把裁好的 PNG 路径回传。
+ *
+ * 壁纸槽位（main / page）额外提供「遮罩」「卡片浓度」实时滑杆：
+ * 与框内预览联动；确认取景时写入 Store，取消则不修改。
  */
 class CropActivity : AppCompatActivity() {
 
@@ -47,20 +52,44 @@ class CropActivity : AppCompatActivity() {
             if (style.isNotEmpty()) {
                 IconStyles.compose(this, style, 1024)      // 素材 = 内置样式（合成一张大图来取景）
             } else if (srcPath.isNotEmpty()) {
-                BitmapFactory.decodeFile(srcPath)          // 重裁：直接用保留的原图
+                Wp.decode(srcPath, 3000)                   // 重裁 / 已拷入缓存：采样解码 + EXIF 摆正
             } else if (uriStr.isNotEmpty()) {
-                contentResolver.openInputStream(Uri.parse(uriStr))?.use { BitmapFactory.decodeStream(it) }
+                val uri = Uri.parse(uriStr)
+                val tmp = File(cacheDir, "crop_src_${System.currentTimeMillis()}.img")
+                contentResolver.openInputStream(uri)?.use { ins ->
+                    tmp.outputStream().use { out -> ins.copyTo(out) }
+                }
+                val bmp = if (tmp.exists() && tmp.length() > 0) Wp.decode(tmp.absolutePath, 3000) else null
+                tmp.delete()
+                bmp
             } else null
         } catch (e: Exception) {
             null
         }
         if (src == null) {
+            Toast.makeText(this, getString(R.string.toast_image_fail), Toast.LENGTH_SHORT).show()
             setResult(Activity.RESULT_CANCELED)
             finish()
             return
         }
 
+        val store = Store(this)
+        val isIcon = slot == "icon"
+        val isMain = slot == "main"
+        val isPage = slot == "page"
+        var curScrim = when {
+            isMain -> store.scrimMain
+            isPage -> store.scrimPage
+            else -> 35
+        }
+        var curCard = when {
+            isMain -> store.cardAlphaMain
+            isPage -> store.cardAlphaPage
+            else -> 100
+        }
+
         val d = resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * d).toInt()
         val root = FrameLayout(this)
         root.setBackgroundColor(0xFF101418.toInt())
 
@@ -72,12 +101,21 @@ class CropActivity : AppCompatActivity() {
             )
         )
 
+        fun refreshPreview() {
+            if (isIcon) return
+            val c = Skin.colors(this)
+            crop.setMapping(
+                true, 0.6f, curScrim,
+                cardAlpha = curCard, page = isPage, scrimColor = c.bg
+            )
+        }
+
         fun mkBtn(label: String, onTap: () -> Unit): TextView {
             val tv = TextView(this)
             tv.text = label
             tv.textSize = 15f
             tv.setTextColor(0xFFFFFFFF.toInt())
-            tv.setPadding((24 * d).toInt(), (12 * d).toInt(), (24 * d).toInt(), (12 * d).toInt())
+            tv.setPadding(dp(24), dp(12), dp(24), dp(12))
             tv.isClickable = true
             tv.isFocusable = true
             tv.setOnClickListener { onTap() }
@@ -87,19 +125,28 @@ class CropActivity : AppCompatActivity() {
         val bar = LinearLayout(this)
         bar.orientation = LinearLayout.HORIZONTAL
         bar.gravity = Gravity.CENTER
-        bar.addView(mkBtn("取消") {
+        bar.addView(mkBtn(getString(R.string.common_cancel)) {
             setResult(Activity.RESULT_CANCELED)
             finish()
         })
-        val isIcon = slot == "icon"
         val scrW = resources.displayMetrics.widthPixels
         val scrH = resources.displayMetrics.heightPixels
-        bar.addView(mkBtn(if (isIcon) "确定，用作图标" else "确定，用作壁纸") {
+        bar.addView(mkBtn(if (isIcon) getString(R.string.crop_confirm_icon) else getString(R.string.crop_confirm_wall)) {
             val out0 = crop.cropped()
             if (out0 == null) {
                 setResult(Activity.RESULT_CANCELED)
                 finish()
                 return@mkBtn
+            }
+            // 只在确认时落盘遮罩 / 浓度（取消不改用户原设置）
+            if (!isIcon) {
+                if (isMain) {
+                    store.scrimMain = curScrim
+                    store.cardAlphaMain = curCard
+                } else {
+                    store.scrimPage = curScrim
+                    store.cardAlphaPage = curCard
+                }
             }
             val n = crop.normalized()
             val name = intent.getStringExtra(EXTRA_NAME).orEmpty()
@@ -134,13 +181,81 @@ class CropActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         )
         blp.gravity = Gravity.BOTTOM
-        blp.bottomMargin = (30 * d).toInt()
+        blp.bottomMargin = dp(30)
         root.addView(bar, blp)
+
+        // 壁纸取景：遮罩 & 卡片浓度 实时预览调节（图标槽不显示）
+        if (!isIcon) {
+            val panel = LinearLayout(this)
+            panel.orientation = LinearLayout.VERTICAL
+            panel.setPadding(dp(14), dp(10), dp(14), dp(10))
+            panel.background = GradientDrawable().apply {
+                setColor(0xCC101418.toInt())
+                cornerRadius = 14f * d
+            }
+            val labelCol = 0xFFE8EEF8.toInt()
+            val valCol = 0xFFB0B7C3.toInt()
+            val acc = Skin.colors(this).acc
+            fun addSlider(label: String, initial: Int, onChange: (Int) -> Unit) {
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                row.gravity = Gravity.CENTER_VERTICAL
+                val lbl = TextView(this).apply {
+                    text = label
+                    textSize = 13f
+                    setTextColor(labelCol)
+                    layoutParams = LinearLayout.LayoutParams(dp(78), ViewGroup.LayoutParams.WRAP_CONTENT)
+                }
+                val sb = SeekBar(this).apply {
+                    max = 100
+                    min = 0
+                    progress = initial
+                    progressTintList = ColorStateList.valueOf(acc)
+                    progressBackgroundTintList = ColorStateList.valueOf(0x556B7689)
+                    thumbTintList = ColorStateList.valueOf(acc)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                val valTv = TextView(this).apply {
+                    text = "$initial%"
+                    textSize = 13f
+                    setTextColor(valCol)
+                    gravity = Gravity.END
+                    layoutParams = LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT)
+                }
+                sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        valTv.text = "$progress%"
+                        onChange(progress)
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                })
+                row.addView(lbl)
+                row.addView(sb)
+                row.addView(valTv)
+                panel.addView(row)
+            }
+            addSlider(getString(R.string.label_scrim), curScrim) { v ->
+                curScrim = v
+                refreshPreview()
+            }
+            addSlider(getString(R.string.label_card), curCard) { v ->
+                curCard = v
+                refreshPreview()
+            }
+            val plp = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            plp.gravity = Gravity.TOP
+            plp.topMargin = dp(14)
+            plp.leftMargin = dp(14)
+            plp.rightMargin = dp(14)
+            root.addView(panel, plp)
+        }
 
         setContentView(root)
 
         // 取景框比例：图标 = 1:1；壁纸 = 屏幕比例
-        val dm = resources.displayMetrics
         // 取景框：图标=1:1；壁纸=跟随屏幕比例（0 = 跟随视图比例，由 CropView 自己算）
         crop.setImage(src, if (isIcon) 1f else 0f)
         // 重裁：带入上次的归一化状态（"可随时重裁"），在图片布局前设入 → 布局时按此还原
@@ -150,10 +265,6 @@ class CropActivity : AppCompatActivity() {
         if (!inNx.isNaN() && !inNy.isNaN() && !inNz.isNaN()) {
             crop.setInitialState(inNx, inNy, inNz)
         }
-        // 裁「主界面壁纸」时叠加"首页映射剪影"（规范 §2.3），遮罩浓度取当前设置，所见即所得
-        if (!isIcon && slot == "main") {
-            val st = Store(this)
-            crop.setMapping(true, 0.6f, st.scrimMain)
-        }
+        refreshPreview()
     }
 }

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 设置页 v2：5 个分页（模型/音色/主题/记录/关于）+ 底部坞 + 透明凹陷保存键 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/settingsRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
@@ -257,6 +258,19 @@
                                 android:text="@string/btn_save_api"
                                 android:textColor="@color/txt"
                                 android:textSize="13sp" />
+                            <TextView
+                                android:id="@+id/btnAddModel"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                android:background="@drawable/bg_btn"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:paddingHorizontal="14dp"
+                                android:paddingVertical="8dp"
+                                android:text="@string/btn_add_model"
+                                android:textColor="@color/txt"
+                                android:textSize="13sp" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -418,9 +432,14 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="14dp">
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="14dp">
 
-                    <LinearLayout style="@style/VtCard">
+                    <LinearLayout
+                        style="@style/VtCard"
+                        android:layout_marginTop="4dp">
                         <TextView style="@style/VtLabel" android:text="@string/sec_voice_mgmt" />
                         <LinearLayout
                             android:id="@+id/llVoices"
@@ -444,10 +463,15 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="14dp">
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="14dp">
 
                     <!-- 快捷图标工坊：App 图标样式 + 桌面入口（仿闪译） -->
-                    <LinearLayout style="@style/VtCard">
+                    <LinearLayout
+                        style="@style/VtCard"
+                        android:layout_marginTop="4dp">
                         <TextView style="@style/VtLabel" android:text="@string/sec_icon" />
                         <TextView
                             android:layout_width="match_parent"
@@ -624,7 +648,8 @@
                                 android:textColor="@color/dim"
                                 android:textSize="12sp" />
                         </LinearLayout>
-                        <LinearLayout style="@style/VtSliderRow">
+                        <LinearLayout style="@style/VtSliderRow"
+                            android:layout_marginTop="14dp">
                             <TextView style="@style/VtSliderLabel" android:text="@string/label_scrim" />
                             <SeekBar
                                 android:id="@+id/sbScrimMain"
@@ -639,7 +664,8 @@
                         </LinearLayout>
                         <!-- 主界面「卡片浓度」：与「遮罩」成对（用户 2026-10-13 ——
                              以前这条只出现在"设置页壁纸"里，主界面这一节找不到，看着像"不支持改"） -->
-                        <LinearLayout style="@style/VtSliderRow">
+                        <LinearLayout style="@style/VtSliderRow"
+                            android:layout_marginTop="14dp">
                             <TextView style="@style/VtSliderLabel" android:text="@string/label_card" />
                             <SeekBar
                                 android:id="@+id/sbCardAlphaMain"
@@ -697,7 +723,8 @@
                                 android:textColor="@color/dim"
                                 android:textSize="12sp" />
                         </LinearLayout>
-                        <LinearLayout style="@style/VtSliderRow">
+                        <LinearLayout style="@style/VtSliderRow"
+                            android:layout_marginTop="14dp">
                             <TextView style="@style/VtSliderLabel" android:text="@string/label_scrim" />
                             <SeekBar
                                 android:id="@+id/sbScrimPage"
@@ -710,7 +737,8 @@
                                 style="@style/VtSliderValue"
                                 android:text="35%" />
                         </LinearLayout>
-                        <LinearLayout style="@style/VtSliderRow">
+                        <LinearLayout style="@style/VtSliderRow"
+                            android:layout_marginTop="14dp">
                             <TextView style="@style/VtSliderLabel" android:text="@string/label_card" />
                             <SeekBar
                                 android:id="@+id/sbCardAlpha"
@@ -775,9 +803,14 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="14dp">
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="14dp">
 
-                    <LinearLayout style="@style/VtCard">
+                    <LinearLayout
+                        style="@style/VtCard"
+                        android:layout_marginTop="4dp">
                         <!-- 先筛选（一排），再搜索栏（一行）——三行堆一起太挤 -->
                         <LinearLayout
                             android:id="@+id/llRecTop"
@@ -867,9 +900,14 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="14dp">
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="14dp">
 
-                    <LinearLayout style="@style/VtCard">
+                    <LinearLayout
+                        style="@style/VtCard"
+                        android:layout_marginTop="4dp">
                         <!-- 「提示」标签已删（用户 2026-10-14：它与下方「使用提示」重复；整块内容相应上移，卡片位置不动） -->
 
                         <!-- 提示内容（分组 + 分隔线；由代码按主题排版）——「使用提示 / 关于」放前面 -->

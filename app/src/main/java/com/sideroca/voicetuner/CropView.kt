@@ -76,15 +76,24 @@ class CropView @JvmOverloads constructor(
     /** 固定取景框宽高比（0 = 跟随视图比例 → 壁纸；1 = 正方形 → 图标）。需在首次布局前设置 */
     var fixedFrameWH = 0f
 
-    /** 首页映射：框内叠加"首页样式"半透明剪影（裁主界面壁纸时用）；scrimPct 模拟遮罩浓度 */
+    /** 映射预览：框内叠加页面样式半透明剪影；scrimPct / cardAlphaPct 实时模拟遮罩与卡片浓度 */
     var mapEnabled = false
     var mapAlpha = 0.6f
     var scrimPct = 0
+    var cardAlphaPct = 100
+    var mapPage = false
+    var previewScrimColor = 0xFF000000.toInt()
 
-    fun setMapping(enabled: Boolean, alpha: Float, scrim: Int) {
+    fun setMapping(
+        enabled: Boolean, alpha: Float, scrim: Int,
+        cardAlpha: Int = 100, page: Boolean = false, scrimColor: Int = 0xFF000000.toInt()
+    ) {
         mapEnabled = enabled
         mapAlpha = alpha.coerceIn(0f, 1f)
         scrimPct = scrim.coerceIn(0, 100)
+        cardAlphaPct = cardAlpha.coerceIn(0, 100)
+        mapPage = page
+        previewScrimColor = scrimColor
         invalidate()
     }
 
@@ -239,10 +248,11 @@ class CropView @JvmOverloads constructor(
             holePath.addRoundRect(frame, frameRadius, frameRadius, Path.Direction.CW)
             canvas.clipPath(holePath)
             if (scrimPct > 0) {
-                scrimPaint.alpha = (scrimPct * 2.04f).toInt().coerceIn(0, 235)
+                scrimPaint.color = previewScrimColor
+                scrimPaint.alpha = (scrimPct * 2.55f).toInt().coerceIn(0, 255)
                 canvas.drawRect(frame, scrimPaint)
             }
-            drawHomeGhost(canvas, mapAlpha)
+            if (mapPage) drawPageGhost(canvas, mapAlpha) else drawHomeGhost(canvas, mapAlpha)
             canvas.restoreToCount(save)
         }
 
@@ -287,7 +297,7 @@ class CropView @JvmOverloads constructor(
         cards.forEach { (tp, hp) ->
             val cy = top + h * tp
             val ch = h * hp
-            ghostFill.color = Color.argb(a(95), 255, 255, 255)
+            ghostFill.color = Color.argb(a((95f * cardAlphaPct / 100f).toInt()), 255, 255, 255)
             canvas.drawRoundRect(cardX, cy, cardX + cardW, cy + ch, r, r, ghostFill)
             ghostStroke.color = Color.argb(a(70), 255, 255, 255)
             canvas.drawRoundRect(cardX, cy, cardX + cardW, cy + ch, r, r, ghostStroke)
@@ -299,8 +309,48 @@ class CropView @JvmOverloads constructor(
         ghostText.textSize = u * 0.028f
         ghostText.textAlign = Paint.Align.CENTER
         ghostText.color = Color.argb(a(140), 255, 255, 255)
-        canvas.drawText("v0.5 · deepseek", f.centerX(), top + h * 0.945f, ghostText)
+        canvas.drawText("v1.10 · PrimaTune", f.centerX(), top + h * 0.945f, ghostText)
         ghostText.textAlign = Paint.Align.LEFT
+    }
+
+    /** 「设置页样式」半透明剪影（裁设置页壁纸时用）：大标题 + 三张卡 */
+    private fun drawPageGhost(canvas: Canvas, k: Float) {
+        val f = frame
+        val u = f.width()
+        val top = f.top
+        val h = f.height()
+        fun a(base: Int) = (base * k).toInt().coerceIn(0, 255)
+        ghostText.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        ghostText.textSize = u * 0.085f
+        ghostText.color = Color.argb(a(235), 255, 255, 255)
+        canvas.drawText("设置", f.left + u * 0.06f, top + h * 0.12f, ghostText)
+        ghostStroke.strokeWidth = u * 0.02f
+        ghostStroke.color = Color.argb(a(220), 255, 255, 255)
+        canvas.drawLine(f.left + u * 0.06f, top + h * 0.155f, f.left + u * 0.20f, top + h * 0.155f, ghostStroke)
+        ghostText.typeface = android.graphics.Typeface.DEFAULT
+        val cardX = f.left + u * 0.055f
+        val cardW = u * 0.89f
+        val r = u * 0.035f
+        val cards = listOf(
+            0.20f to 0.16f,
+            0.40f to 0.20f,
+            0.63f to 0.16f
+        )
+        ghostFill.color = Color.argb(a((95f * cardAlphaPct / 100f).toInt()), 255, 255, 255)
+        cards.forEach { (tp, hp) ->
+            val cy = top + h * tp
+            val ch = h * hp
+            canvas.drawRoundRect(cardX, cy, cardX + cardW, cy + ch, r, r, ghostFill)
+            ghostStroke.color = Color.argb(a(70), 255, 255, 255)
+            ghostStroke.strokeWidth = u * 0.013f
+            canvas.drawRoundRect(cardX, cy, cardX + cardW, cy + ch, r, r, ghostStroke)
+        }
+        ghostText.color = Color.argb(a(200), 30, 34, 40)
+        ghostText.textSize = u * 0.040f
+        listOf("模型", "音色", "记录").forEachIndexed { i, n ->
+            val tp = cards[i].first
+            canvas.drawText(n, cardX + u * 0.05f, top + h * tp + u * 0.075f, ghostText)
+        }
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {

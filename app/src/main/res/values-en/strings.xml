@@ -137,6 +137,17 @@
     <string name="label_api_key">API key (sk-ws-…; stored on this device only; applies at once)</string>
     <string name="hint_api_key">sk-ws-… (tap to see used keys)</string>
     <string name="hint_model">Model ID (e.g. cosyvoice-v3.5-plus)</string>
+    <string name="btn_add_model">＋ Add model…</string>
+    <string name="model_add_title">Add model (%1$s)</string>
+    <string name="model_add_note">Adds to the model dropdown for \"%1$s\"; you can add new models from providers without waiting for an app update.</string>
+    <string name="model_add_hint">New model ID (e.g. cosyvoice-v4)</string>
+    <string name="model_add_custom_section">Manually added models</string>
+    <string name="model_add_btn">Add</string>
+    <string name="model_add_empty">Please enter a model ID</string>
+    <string name="model_add_space">Model ID cannot contain spaces or line breaks</string>
+    <string name="model_add_exists">This model is already in the list</string>
+    <string name="model_add_success">Added model: %1$s</string>
+    <string name="model_add_removed">Removed model: %1$s</string>
     <string name="label_langhints">Language (tap to choose, multi)</string>
     <string name="hint_langhints">Tap to choose languages… (Chinese / English / Japanese…)</string>
     <string name="label_extra">Extra params (JSON, merged per provider)</string>
@@ -190,6 +201,8 @@
     <string name="sec_theme">Theme colors (tap to change)</string>
     <string name="label_wp_main">Main screen wallpaper</string>
     <string name="btn_pick_image">Pick image</string>
+    <string name="crop_confirm_icon">Confirm as icon</string>
+    <string name="crop_confirm_wall">Confirm as wallpaper</string>
     <string name="btn_clear_wp">Clear</string>
     <string name="wp_unset">Not set</string>
     <string name="label_scrim">Scrim</string>

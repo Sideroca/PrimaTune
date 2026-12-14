@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/mainRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
@@ -201,7 +202,7 @@
                     android:hint="@string/hint_input_text"
                     android:importantForAutofill="no"
                     android:inputType="textMultiLine"
-                    android:minLines="3" />
+                    android:minLines="5" />
 
                 <!-- 「译」「润」已下移：与「情绪 / 风格指令」标签同一水平线（见下方操作行） -->
 
@@ -297,264 +298,11 @@
             </HorizontalScrollView>
         </LinearLayout>
 
-        <!-- 参数 -->
-        <LinearLayout style="@style/VtCard">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/label_seed"
-                    android:textColor="@color/dim"
-                    android:textSize="13sp" />
-
-                <EditText
-                    android:id="@+id/etSeed"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_input"
-                    android:hint="@string/hint_seed"
-                    android:importantForAutofill="no"
-                    android:inputType="number"
-                    android:padding="9dp"
-                    android:singleLine="true"
-                    android:textColor="@color/txt"
-                    android:textColorHint="@color/hint"
-                    android:textSize="14sp" />
-
-                <TextView
-                    android:id="@+id/btnDice"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_btn"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:paddingHorizontal="12dp"
-                    android:paddingVertical="8dp"
-                    android:text="🎲"
-                    android:textSize="14sp" />
-            </LinearLayout>
-
-            <LinearLayout style="@style/VtSliderRow">
-                <TextView style="@style/VtSliderLabel" android:text="@string/label_rate" />
-                <SeekBar
-                    android:id="@+id/sbRate"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:max="150" />
-                <TextView
-                    android:id="@+id/tvRate"
-                    style="@style/VtSliderValue"
-                    android:text="1.00" />
-            </LinearLayout>
-
-            <LinearLayout style="@style/VtSliderRow">
-                <TextView style="@style/VtSliderLabel" android:text="@string/label_pitch" />
-                <SeekBar
-                    android:id="@+id/sbPitch"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:max="150" />
-                <TextView
-                    android:id="@+id/tvPitch"
-                    style="@style/VtSliderValue"
-                    android:text="1.00" />
-            </LinearLayout>
-
-            <LinearLayout style="@style/VtSliderRow">
-                <TextView style="@style/VtSliderLabel" android:text="@string/label_volume" />
-                <SeekBar
-                    android:id="@+id/sbVol"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:max="100" />
-                <TextView
-                    android:id="@+id/tvVol"
-                    style="@style/VtSliderValue"
-                    android:text="50" />
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/tvParamNote"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:textColor="@color/hint"
-                android:textSize="12sp"
-                android:visibility="gone" />
-
-            <!-- 格式 已收进「高级参数」（用户 2026-10-05） -->
-
-            <TextView
-                android:id="@+id/tvAdvanced"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:clickable="true"
-                android:focusable="true"
-                android:paddingVertical="6dp"
-                android:text="@string/adv_toggle"
-                android:textColor="@color/dim"
-                android:textSize="14sp" />
-
-            <LinearLayout
-                android:id="@+id/llAdvanced"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <TextView style="@style/VtLabel" android:text="@string/label_provider" />
-                <AutoCompleteTextView
-                    android:id="@+id/etProvMain"
-                    style="@style/VtInput"
-                    android:completionThreshold="0"
-                    android:hint="@string/hint_provider" />
-
-                <TextView style="@style/VtLabel" android:text="@string/note_gated" />
-
-                <!-- 输出格式：**一行** —— 左「输出格式」，右当前值 + 下拉（用户 2026-10-05：不要那句长提示） -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        style="@style/VtLabel"
-                        android:layout_marginTop="0dp"
-                        android:text="@string/label_format" />
-
-                    <Spinner
-                        android:id="@+id/spFormat"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:layout_weight="1" />
-                </LinearLayout>
-
-                <TextView style="@style/VtLabel" android:text="@string/label_api_key" android:visibility="gone" />
-
-                <AutoCompleteTextView
-                    android:id="@+id/etApiKey"
-                    style="@style/VtInput"
-                    android:visibility="gone"
-                    android:completionThreshold="0"
-                    android:hint="@string/hint_api_key"
-                    android:importantForAutofill="no"
-                    android:inputType="textVisiblePassword"
-                    android:singleLine="true" />
-
-                <TextView style="@style/VtLabel" android:text="model" />
-
-                <AutoCompleteTextView
-                    android:id="@+id/etModel"
-                    style="@style/VtInput"
-                    android:completionThreshold="0"
-                    android:hint="@string/hint_model"
-                    android:importantForAutofill="no"
-                    android:inputType="text"
-                    android:singleLine="true" />
-
-                <TextView style="@style/VtLabel" android:text="@string/label_langhints" />
-
-                <TextView
-                    android:id="@+id/etLangHints"
-                    style="@style/VtInput"
-                    android:clickable="true"
-                    android:ellipsize="end"
-                    android:focusable="true"
-                    android:hint="@string/hint_langhints"
-                    android:maxLines="1" />
-
-                <TextView style="@style/VtLabel" android:text="hot_fix（JSON）" />
-
-                <EditText
-                    android:id="@+id/etHotfix"
-                    style="@style/VtInput"
-                    android:gravity="top|start"
-                    android:hint='{"replace":[{"错词":"正词"}]}'
-                    android:importantForAutofill="no"
-                    android:inputType="textMultiLine"
-                    android:minLines="2" />
-
-                <TextView style="@style/VtLabel" android:text="@string/label_extra" />
-
-                <EditText
-                    android:id="@+id/etExtra"
-                    style="@style/VtInput"
-                    android:gravity="top|start"
-                    android:hint='{"enable_markdown_filter":false}'
-                    android:importantForAutofill="no"
-                    android:inputType="textMultiLine"
-                    android:minLines="2" />
-
-                <CheckBox
-                    android:id="@+id/cbSsml"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:checked="true"
-                    android:text="@string/label_ssml"
-                    android:textColor="@color/dim"
-                    android:textSize="13sp" />
-
-                <!-- 翻译方式（用户 2026-10-14）：以前只按"有没有 LLM Key"暗自动，看不出用的是哪家 -->
-                <TextView style="@style/VtLabel" android:text="@string/label_trans_engine" />
-                <TextView
-                    android:id="@+id/tvTransEngine"
-                    style="@style/VtInput"
-                    android:clickable="true"
-                    android:ellipsize="end"
-                    android:focusable="true"
-                    android:maxLines="1"
-                    android:text="@string/trans_engine_auto" />
-
-                <!-- 翻译：目标语言**多选**（勾 2 种＝互译；勾 3 种＋＝多版本：译版在上、原文压底） -->
-                <TextView style="@style/VtLabel" android:text="@string/label_trans_langs" />
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/btnTranslate"
-                        style="@style/VtMiniBtn"
-                        android:text="@string/rec_translate" />
-
-                    <TextView
-                        android:id="@+id/tvTransTarget"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_input"
-                        android:clickable="true"
-                        android:ellipsize="end"
-                        android:focusable="true"
-                        android:hint="@string/hint_trans_target"
-                        android:maxLines="1"
-                        android:paddingHorizontal="10dp"
-                        android:paddingVertical="8dp"
-                        android:textColor="@color/txt"
-                        android:textColorHint="@color/hint"
-                        android:textSize="13sp" />
-                </LinearLayout>
-            </LinearLayout>
-        </LinearLayout>
+        <!-- 参数卡片的占位锚点：卡片已移到悬浮层（paramOverlay） -->
+        <View
+            android:id="@+id/paramAnchor"
+            android:layout_width="match_parent"
+            android:layout_height="0dp" />
 
         <!-- 智能填参：给 LLM 一条请求 → 自动选厂商 + 写风格指令 + 生成纠错表 -->
         <TextView
@@ -730,10 +478,296 @@
             android:layout_marginTop="16dp"
             android:layout_marginBottom="20dp"
             android:gravity="center"
-            android:text="v1.10.3 · deepseek-v4.1-flash∠( ᐛ 」∠)_"
+            android:text="v1.10.5 · deepseek-v4.1-flash∠( ᐛ 」∠)_"
             android:textColor="@color/hint"
             android:textSize="11sp" />
     </LinearLayout>
     </ScrollView>
 
+
+    <!-- 参数卡片悬浮层：覆盖全屏，点击卡片外收起；卡片底色固定白色 -->
+    <FrameLayout
+        android:id="@+id/paramOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <!-- 参数卡片（悬浮白卡） -->
+        <LinearLayout
+            android:id="@+id/cardParams"
+            style="@style/VtCard">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/label_seed"
+                    android:textColor="@color/dim"
+                    android:textSize="13sp" />
+
+                <EditText
+                    android:id="@+id/etSeed"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_input"
+                    android:hint="@string/hint_seed"
+                    android:importantForAutofill="no"
+                    android:inputType="number"
+                    android:padding="9dp"
+                    android:singleLine="true"
+                    android:textColor="@color/txt"
+                    android:textColorHint="@color/hint"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/btnDice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_btn"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="8dp"
+                    android:text="🎲"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/VtSliderRow">
+                <TextView style="@style/VtSliderLabel" android:text="@string/label_rate" />
+                <SeekBar
+                    android:id="@+id/sbRate"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:max="150" />
+                <TextView
+                    android:id="@+id/tvRate"
+                    style="@style/VtSliderValue"
+                    android:text="1.00" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/VtSliderRow">
+                <TextView style="@style/VtSliderLabel" android:text="@string/label_pitch" />
+                <SeekBar
+                    android:id="@+id/sbPitch"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:max="150" />
+                <TextView
+                    android:id="@+id/tvPitch"
+                    style="@style/VtSliderValue"
+                    android:text="1.00" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/VtSliderRow">
+                <TextView style="@style/VtSliderLabel" android:text="@string/label_volume" />
+                <SeekBar
+                    android:id="@+id/sbVol"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:max="100" />
+                <TextView
+                    android:id="@+id/tvVol"
+                    style="@style/VtSliderValue"
+                    android:text="50" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvParamNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:textColor="@color/hint"
+                android:textSize="12sp"
+                android:visibility="gone" />
+
+            <!-- 格式 已收进「高级参数」（用户 2026-10-05） -->
+
+            <TextView
+                android:id="@+id/tvAdvanced"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingVertical="6dp"
+                android:text="@string/adv_toggle"
+                android:textColor="@color/dim"
+                android:textSize="14sp" />
+
+            <LinearLayout
+                android:id="@+id/llAdvanced"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView style="@style/VtLabel" android:text="@string/label_provider" />
+                <AutoCompleteTextView
+                    android:id="@+id/etProvMain"
+                    style="@style/VtInput"
+                    android:completionThreshold="0"
+                    android:hint="@string/hint_provider" />
+
+                <TextView style="@style/VtLabel" android:text="@string/note_gated" />
+
+                <!-- 输出格式：**一行** —— 左「输出格式」，右当前值 + 下拉（用户 2026-10-05：不要那句长提示） -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        style="@style/VtLabel"
+                        android:layout_marginTop="0dp"
+                        android:text="@string/label_format" />
+
+                    <Spinner
+                        android:id="@+id/spFormat"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:layout_weight="1" />
+                </LinearLayout>
+
+                <TextView style="@style/VtLabel" android:text="@string/label_api_key" android:visibility="gone" />
+
+                <AutoCompleteTextView
+                    android:id="@+id/etApiKey"
+                    style="@style/VtInput"
+                    android:visibility="gone"
+                    android:completionThreshold="0"
+                    android:hint="@string/hint_api_key"
+                    android:importantForAutofill="no"
+                    android:inputType="textVisiblePassword"
+                    android:singleLine="true" />
+
+                <TextView style="@style/VtLabel" android:text="model" />
+
+                <AutoCompleteTextView
+                    android:id="@+id/etModel"
+                    style="@style/VtInput"
+                    android:completionThreshold="0"
+                    android:hint="@string/hint_model"
+                    android:importantForAutofill="no"
+                    android:inputType="text"
+                    android:singleLine="true" />
+
+                <TextView
+                    android:id="@+id/btnAddModel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_btn"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="8dp"
+                    android:text="@string/btn_add_model"
+                    android:textColor="@color/txt"
+                    android:textSize="13sp" />
+
+                <TextView style="@style/VtLabel" android:text="@string/label_langhints" />
+
+                <TextView
+                    android:id="@+id/etLangHints"
+                    style="@style/VtInput"
+                    android:clickable="true"
+                    android:ellipsize="end"
+                    android:focusable="true"
+                    android:hint="@string/hint_langhints"
+                    android:maxLines="1" />
+
+                <TextView style="@style/VtLabel" android:text="hot_fix（JSON）" />
+
+                <EditText
+                    android:id="@+id/etHotfix"
+                    style="@style/VtInput"
+                    android:gravity="top|start"
+                    android:hint='{"replace":[{"错词":"正词"}]}'
+                    android:importantForAutofill="no"
+                    android:inputType="textMultiLine"
+                    android:minLines="2" />
+
+                <TextView style="@style/VtLabel" android:text="@string/label_extra" />
+
+                <EditText
+                    android:id="@+id/etExtra"
+                    style="@style/VtInput"
+                    android:gravity="top|start"
+                    android:hint='{"enable_markdown_filter":false}'
+                    android:importantForAutofill="no"
+                    android:inputType="textMultiLine"
+                    android:minLines="2" />
+
+                <CheckBox
+                    android:id="@+id/cbSsml"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:checked="true"
+                    android:text="@string/label_ssml"
+                    android:textColor="@color/dim"
+                    android:textSize="13sp" />
+
+                <!-- 翻译方式（用户 2026-10-14）：以前只按"有没有 LLM Key"暗自动，看不出用的是哪家 -->
+                <TextView style="@style/VtLabel" android:text="@string/label_trans_engine" />
+                <TextView
+                    android:id="@+id/tvTransEngine"
+                    style="@style/VtInput"
+                    android:clickable="true"
+                    android:ellipsize="end"
+                    android:focusable="true"
+                    android:maxLines="1"
+                    android:text="@string/trans_engine_auto" />
+
+                <!-- 翻译：目标语言**多选**（勾 2 种＝互译；勾 3 种＋＝多版本：译版在上、原文压底） -->
+                <TextView style="@style/VtLabel" android:text="@string/label_trans_langs" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btnTranslate"
+                        style="@style/VtMiniBtn"
+                        android:text="@string/rec_translate" />
+
+                    <TextView
+                        android:id="@+id/tvTransTarget"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_input"
+                        android:clickable="true"
+                        android:ellipsize="end"
+                        android:focusable="true"
+                        android:hint="@string/hint_trans_target"
+                        android:maxLines="1"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="8dp"
+                        android:textColor="@color/txt"
+                        android:textColorHint="@color/hint"
+                        android:textSize="13sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+    </FrameLayout>
 </FrameLayout>

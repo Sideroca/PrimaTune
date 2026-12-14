@@ -137,6 +137,17 @@
     <string name="label_api_key">API 密钥（sk-ws-…；仅存本机，改完即生效）</string>
     <string name="hint_api_key">sk-ws-…（点一下可看用过的密钥）</string>
     <string name="hint_model">模型 ID（如 cosyvoice-v3.5-plus）</string>
+    <string name="btn_add_model">＋ 添加模型…</string>
+    <string name="model_add_title">添加模型（%1$s）</string>
+    <string name="model_add_note">添加到「%1$s」的模型下拉列表；以后公司出新模型可直接加进来，不用等软件更新。</string>
+    <string name="model_add_hint">新模型 ID（如 cosyvoice-v4）</string>
+    <string name="model_add_custom_section">已手动添加的模型</string>
+    <string name="model_add_btn">添加</string>
+    <string name="model_add_empty">请输入模型 ID</string>
+    <string name="model_add_space">模型 ID 不能包含空格或换行</string>
+    <string name="model_add_exists">这个模型已经在列表里了</string>
+    <string name="model_add_success">已添加模型：%1$s</string>
+    <string name="model_add_removed">已移除模型：%1$s</string>
     <string name="label_langhints">语言（点击选择，可多选）</string>
     <string name="hint_langhints">点击选择语言…（中文 / 英语 / 日语…）</string>
     <string name="label_extra">额外参数（JSON，按厂商合并进请求体）</string>
@@ -190,6 +201,8 @@
     <string name="sec_theme">主题配色（点选即换）</string>
     <string name="label_wp_main">主界面壁纸</string>
     <string name="btn_pick_image">选择图片</string>
+    <string name="crop_confirm_icon">确定，用作图标</string>
+    <string name="crop_confirm_wall">确定，用作壁纸</string>
     <string name="btn_clear_wp">清除</string>
     <string name="wp_unset">未设置</string>
     <string name="label_scrim">遮罩</string>

@@ -146,6 +146,8 @@ object Skin {
     private val T_WHITE = 0xFFFFFFFF.toInt()
 
     private fun visit(v: View, c: Colors, d: Float) {
+        // 跳过整棵自管配色的子树（例如首页固定白底的参数浮卡：内部颜色由页面自己刷）
+        if (v.tag == "skin:skip") return
         // 水波（点按特效）颜色跟主题：TapFx 装的时候写死了当时的 accent → 每次换肤重装一遍
         if (v.foreground is android.graphics.drawable.RippleDrawable) TapFx.retintRipple(v, c.acc)
         if (v is Themed) {
