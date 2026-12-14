@@ -63,7 +63,7 @@ class MainActivity : AppCompatActivity() {
 
     private class BadJsonException(val label: String) : Exception()
 
-    private data class RowRef(val take: Take, val playBtn: TextView, val prog: View)
+    private data class RowRef(val take: Take, val playBtn: TextView, val prog: SeekLineView)
 
     private val voices = VoiceCatalog.builtIn.map { Voice(it.first, it.second, it.third) }
     private val customLabel get() = getString(R.string.vc_custom)
@@ -117,6 +117,11 @@ class MainActivity : AppCompatActivity() {
 
     private val takes = mutableListOf<Take>()
     private val rowRefs = mutableListOf<RowRef>()
+    /** 快速删除（整框 / 整版清空）判定：单次按住删除键连续删除 ≥1.8s；中断超过该间隔即视为松开 */
+    private val HOLD_DEL_MS = 1800L
+    private val HOLD_DEL_GAP_MS = 600L
+    /** 模型下拉当前对应的厂商（避免重复重设 adapter 把展开的下拉关掉） */
+    private var modelAdapterProvider: String? = null
     private val customVoices = mutableListOf<CustomVoice>()
 
     // 建音色（声音复刻）
@@ -145,8 +150,8 @@ class MainActivity : AppCompatActivity() {
     private var playingId: String? = null
     /** 当前记录播放的 AudioFocus 代号（旧 completion 迟到时用它避免误停新播放） */
     private var playerFocusToken = 0
-    /** 正在播放那行的细进度条 */
-    private var playingProgress: View? = null
+    /** 正在播放那行的细进度条（蓝线，无圆球；支持点击/拖拽定位） */
+    private var playingProgress: SeekLineView? = null
 
     // 音色「试听」（长按删除卡片左侧按钮）：独立于记录播放器，避免动到记录行状态
     private var previewPlayer: MediaPlayer? = null
@@ -156,9 +161,12 @@ class MainActivity : AppCompatActivity() {
     private val progTick = object : Runnable {
         override fun run() {
             val mp = player ?: return
-            val p = playingProgress ?: return
-            val dur = try { mp.duration } catch (e: Exception) { -1 }
-            if (dur > 0) p.scaleX = (mp.currentPosition.toFloat() / dur).coerceIn(0f, 1f)
+            val id = playingId ?: return
+            val p = rowRefs.firstOrNull { it.take.id == id }?.prog ?: playingProgress
+            if (p != null) {
+                val dur = try { mp.duration } catch (e: Exception) { -1 }
+                if (dur > 0 && !p.dragging) p.setFraction(mp.currentPosition.toFloat() / dur)
+            }
             mainHandler.postDelayed(this, 150)
         }
     }
@@ -217,13 +225,15 @@ class MainActivity : AppCompatActivity() {
     private var genTextOverride: String? = null
     /** 多版本翻译：所有译版都写进「合成文本」框（每行一版）；这里留一份清单给「生成＝全部生成」用 */
     private val transVersions = mutableListOf<String>()
-    /** 多译版「删除即整版清掉」：正在被删的版本下标（-1 = 无）与该版累计删掉的字数 */
+    /** 多译版「删除即整版清掉」：最后一次删除落在的版本下标（-1 = 无） */
     private var trDelLine = -1
-    private var trDelHits = 0
-    /** 「情绪 / 风格指令」快速删除：1.2s 内累计删到 2 个字 → 整框清空 */
-    private var instrDelHits = 0
-    private var instrDelAt = 0L
+    /** 「情绪 / 风格指令」快速删除：单次按住删除键连续删除超过 1.8s → 整框清空 */
+    private var instrHoldStart = 0L
+    private var instrHoldLast = 0L
     private var instrClearing = false
+    /** 多译版快速删除：同样要求单次按住删除键连续删除超过 1.8s → 整版删除 */
+    private var trHoldStart = 0L
+    private var trHoldLast = 0L
     /** 最近一次文本变更（TextWatcher 的 onTextChanged 原始参数，用来区分“删除/打字/组词”） */
     private var editStart = 0
     private var editRemoved = 0
@@ -406,7 +416,8 @@ class MainActivity : AppCompatActivity() {
     /** 设置「模型」输入框并把它标记为"未被用户手改" */
     private fun setModelField(v: String) {
         suppressModelWatch = true
-        etModel.setText(v)
+        (etModel as? android.widget.AutoCompleteTextView)?.setText(v, false)
+            ?: etModel.setText(v)
         suppressModelWatch = false
         modelTouched = false
     }
@@ -506,25 +517,26 @@ class MainActivity : AppCompatActivity() {
         btnClearText = findViewById(R.id.btnClearText)
         // 清空叉号：仅清空文本，不改变其它参数
         btnClearText.setOnClickListener {
-            transVersions.clear(); trDelLine = -1; trDelHits = 0   // 整段清空 = 退出多译版模式，别被"删字"逻辑拆行
+            transVersions.clear(); trDelLine = -1; trHoldStart = 0L; trHoldLast = 0L   // 整段清空 = 退出多译版模式，别被"删字"逻辑拆行
             etText.setText("")
             etText.requestFocus()
         }
         etInstr = findViewById(R.id.etInstr)
-        // 「情绪 / 风格指令」快速删除：2s 内累计删到 3 个字 → 整框清空。
-        // 阈值比多译版的 2 字宽：允许先微调 1~2 个字而不误清。
+        // 「情绪 / 风格指令」：① 任何改动（选情感按钮 / 手输）都清空骰子，让模型重新自由发挥；
+        // ② 快速删除改为：**单次按住删除键连续删除超过 1.8s** 才整框清空（松开或间隔太久重新计时）。
         etInstr.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                // 指令一变 → 骰子清空（与改正文/换音色同一套规则）
+                if (::etSeed.isInitialized && etSeed.text.isNotEmpty()) etSeed.setText("")
                 if (instrClearing) return
-                if (count > 0) { instrDelHits = 0; return }
+                if (count > 0) { instrHoldStart = 0L; instrHoldLast = 0L; return }
                 if (before <= 0) return
                 val now = android.os.SystemClock.uptimeMillis()
-                if (now - instrDelAt > 2000L) instrDelHits = 0
-                instrDelAt = now
-                instrDelHits += before
-                if (instrDelHits >= 3 && !etInstr.text.isNullOrEmpty()) {
-                    instrDelHits = 0
+                if (instrHoldStart == 0L || now - instrHoldLast > HOLD_DEL_GAP_MS) instrHoldStart = now
+                instrHoldLast = now
+                if (now - instrHoldStart >= HOLD_DEL_MS && !etInstr.text.isNullOrEmpty()) {
+                    instrHoldStart = 0L; instrHoldLast = 0L
                     instrClearing = true
                     etInstr.setText("")
                     instrClearing = false
@@ -570,6 +582,8 @@ class MainActivity : AppCompatActivity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
         })
+        // 模型：点击/聚焦即弹下拉（当前厂商的模型清单；也可直接手输）
+        updateModelAdapter(force = true)
         etApiKey = findViewById(R.id.etApiKey)
         // 高级参数里的 API 密钥：改完即生效（与设置页共用同一个本机存档）
         etApiKey.setText(store.apiKey)
@@ -760,28 +774,32 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * 「多译版」状态下（一次翻出好几版，都写进「合成文本」框、每版之间用换行分隔）：
-     * **在同一版里连续删到 2 个字** → **整版删除**（这一版消失、其余版上移）。
-     * - 只删 1 个字时按兵不动（防手滑一下抹掉整版），但让 `transVersions` 与文本保持同步；
+     * **单次按住删除键连续删除超过 1.8s** → **整版删除**（这一版消失、其余版上移）。
+     * - 普通逐字删除只同步这一版，不再因为删了 2 个字就整版消失；
      * - 打字 / 替换 / 整段清空 → 退出多译版模式（沿用原行为）；
      * - **版本内部可以含换行**（多段原文的译文）——按“版本块”定位，不再按行号；
      * - 输入法组词中的插入不退出模式（否则 `transVersions` 会被提前清空，后面再删就没反应）。
-     * 用户 2026-10-08 指定；2026-10-17 重写为块定位。
      */
     private fun handleMultiVersionEdit(
         newText: String, start: Int, removed: Int, added: Int, composing: Boolean
     ) {
-        if (transVersions.isEmpty()) { trDelLine = -1; trDelHits = 0; return }
+        if (transVersions.isEmpty()) { trDelLine = -1; trHoldStart = 0L; trHoldLast = 0L; return }
         val old = transVersions.joinToString("\n")
         if (newText == old) return
 
         // 打字 / 替换 → 退出多译版模式；输入法“组词中”的插入不算
         if (added > 0) {
-            if (!composing) { transVersions.clear(); trDelLine = -1; trDelHits = 0 }
+            if (!composing) {
+                transVersions.clear(); trDelLine = -1
+                trHoldStart = 0L; trHoldLast = 0L
+            } else {
+                trHoldStart = 0L; trHoldLast = 0L
+            }
             return
         }
         if (removed <= 0) return
         if (newText.isEmpty()) {                         // 整段删光
-            transVersions.clear(); trDelLine = -1; trDelHits = 0
+            transVersions.clear(); trDelLine = -1; trHoldStart = 0L; trHoldLast = 0L
             return
         }
 
@@ -800,25 +818,43 @@ class MainActivity : AppCompatActivity() {
             val e = s + transVersions[i].length
             if (start in s until e || (i == transVersions.lastIndex && start == e)) { vi = i; break }
         }
-        if (vi < 0) { transVersions.clear(); trDelLine = -1; trDelHits = 0; return }
+        if (vi < 0) { transVersions.clear(); trDelLine = -1; trHoldStart = 0L; trHoldLast = 0L; return }
 
         val vs = starts[vi]
         val ve = vs + transVersions[vi].length
         if (start < vs || start + removed > ve) {         // 选中内容跨了版本/换行
-            transVersions.clear(); trDelLine = -1; trDelHits = 0
+            transVersions.clear(); trDelLine = -1; trHoldStart = 0L; trHoldLast = 0L
             return
         }
 
         val local = start - vs
         val localEnd = local + removed
-        if (vi == trDelLine) trDelHits += removed else { trDelLine = vi; trDelHits = removed }
+        trDelLine = vi
+        val now = android.os.SystemClock.uptimeMillis()
+        if (trHoldStart == 0L || now - trHoldLast > HOLD_DEL_GAP_MS) trHoldStart = now
+        trHoldLast = now
+        val holding = now - trHoldStart >= HOLD_DEL_MS
 
-        if (trDelHits < 2) {                             // 只删了 1 个字：先不动整版，但同步这一版
-            transVersions[vi] = transVersions[vi].removeRange(local, localEnd)
+        if (!holding) {
+            // 普通删除：只同步当前版本文字（不再 2 字就整版删）
+            val updated = transVersions[vi].removeRange(local, localEnd)
+            if (updated.isEmpty()) {
+                transVersions.removeAt(vi)
+                trDelLine = -1; trHoldStart = 0L; trHoldLast = 0L
+                if (transVersions.isEmpty()) {
+                    etText.setText("")
+                    return
+                }
+                etText.setText(transVersions.joinToString("\n"))
+                etText.setSelection(0)
+                return
+            }
+            transVersions[vi] = updated
+            trDelLine = -1
             return
         }
-        // 删够 2 个字 → 整版删除（只删这一版）
-        trDelLine = -1; trDelHits = 0
+        // 按住超过 1.8s → 整版删除（只删这一版）
+        trDelLine = -1; trHoldStart = 0L; trHoldLast = 0L
         transVersions.removeAt(vi)
         if (transVersions.isEmpty()) {
             etText.setText("")
@@ -1561,6 +1597,27 @@ class MainActivity : AppCompatActivity() {
         if (!::etProvMain.isInitialized) return
         val p = TtsProviders.byId(store.providerId)
         etProvMain.setText(if (p == null) "" else TtsProviders.display(p), false)
+        updateModelAdapter()
+    }
+
+    /** 主页「模型」下拉：当前厂商的模型清单（点一下/聚焦就展开；也可直接手输） */
+    private fun updateModelAdapter(force: Boolean = false) {
+        val ac = etModel as? android.widget.AutoCompleteTextView ?: return
+        val pid = store.providerId
+        if (!force && modelAdapterProvider == pid) return
+        modelAdapterProvider = pid
+        ac.setAdapter(ContainsAdapter(this, TtsProviders.modelDisplays(pid)))
+        ac.threshold = 0
+        ac.setOnClickListener { showModelDropdown(ac) }
+        ac.setOnFocusChangeListener { _, has -> if (has) showModelDropdown(ac) }
+    }
+
+    /** 每次展开前重设 adapter：避免上次输入/选择把清单过滤成只剩当前一项 */
+    private fun showModelDropdown(ac: android.widget.AutoCompleteTextView) {
+        if (store.providerId != modelAdapterProvider) updateModelAdapter(force = true)
+        ac.setAdapter(ContainsAdapter(this, TtsProviders.modelDisplays(store.providerId)))
+        ac.threshold = 0
+        ac.showDropDown()
     }
 
     private fun selectedVoiceId(): String =
@@ -1604,7 +1661,7 @@ class MainActivity : AppCompatActivity() {
             tv.isClickable = true
             tv.isFocusable = true
             fx(tv)
-            tv.setOnClickListener { etInstr.setText(chip.text) }
+            tv.setOnClickListener { etInstr.setText(chip.text); etSeed.setText("") }
             val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             lp.rightMargin = dp(8)
             tv.layoutParams = lp
@@ -1619,7 +1676,7 @@ class MainActivity : AppCompatActivity() {
         clear.setPadding(dp(12), dp(6), dp(12), dp(6))
         clear.isClickable = true
         clear.isFocusable = true
-        clear.setOnClickListener { etInstr.setText("") }
+        clear.setOnClickListener { etInstr.setText(""); etSeed.setText("") }
         llChips.addView(clear)
         Skin.apply(llChips, Skin.colors(this))
     }
@@ -1816,7 +1873,7 @@ class MainActivity : AppCompatActivity() {
 
         val fmt = fmtList[spFormat.selectedItemPosition.coerceIn(0, fmtList.size - 1)]
         val instr = etInstr.text.toString().trim().take(128)
-        val model = etModel.text.toString().trim().ifEmpty { "cosyvoice-v3.5-plus" }
+        val model = TtsProviders.modelIdOf(etModel.text.toString().trim()).ifEmpty { "cosyvoice-v3.5-plus" }
         store.lastModel = model
         modelTouched = false
         val hints = langSel.toList().ifEmpty { null }
@@ -2023,6 +2080,7 @@ class MainActivity : AppCompatActivity() {
                     .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             )
+            mp.setWakeMode(applicationContext, android.os.PowerManager.PARTIAL_WAKE_LOCK)
             mp.setDataSource(file.absolutePath)
             mp.setOnCompletionListener {
                 if (player === mp) {
@@ -2043,7 +2101,7 @@ class MainActivity : AppCompatActivity() {
             player = mp
             playingId = take.id
             playingProgress = rowRefs.firstOrNull { it.take.id == take.id }?.prog?.apply {
-                pivotX = 0f; scaleX = 0f
+                setFraction(0f)
             }
             mainHandler.removeCallbacks(progTick)
             mainHandler.post(progTick)
@@ -2082,10 +2140,17 @@ class MainActivity : AppCompatActivity() {
         // 顶卡已显示「播放」，两个按钮状态对不上（用户 2026-10-10 报的 bug）。
         val playing = runCatching { player?.isPlaying == true }.getOrDefault(false)
         btnPlay.text = if (cur != null && playingId == cur.id && playing) getString(R.string.st_pause) else getString(R.string.rec_play)
+        playingProgress = playingId?.let { id -> rowRefs.firstOrNull { it.take.id == id }?.prog }
+        val mp = player
         for (r in rowRefs) {
+            val isCurrent = mp != null && playingId == r.take.id
             val on = playing && playingId == r.take.id
             r.playBtn.text = if (on) getString(R.string.st_pause) else getString(R.string.rec_play)
-            r.prog.visibility = if (on) View.VISIBLE else View.GONE
+            r.prog.visibility = if (isCurrent) View.VISIBLE else View.GONE
+            if (isCurrent && !r.prog.dragging) {
+                val dur = runCatching { mp!!.duration }.getOrDefault(-1)
+                if (dur > 0) r.prog.setFraction(mp!!.currentPosition.toFloat() / dur)
+            }
         }
     }
 
@@ -2120,7 +2185,7 @@ class MainActivity : AppCompatActivity() {
             toast(getString(R.string.toast_need_key))
             return
         }
-        val currentModel = TtsModels.idOf(etModel.text.toString().trim())
+        val currentModel = TtsProviders.modelIdOf(etModel.text.toString().trim())
         val model = when {
             pid == VoiceProviders.BAILIAN && voiceId.startsWith("cosyvoice-") &&
                 currentModel.startsWith("cosyvoice-") -> currentModel
@@ -2398,6 +2463,7 @@ class MainActivity : AppCompatActivity() {
             tv.textSize = 13f
             tv.setPadding(0, dp(8), 0, 0)
             llHistory.addView(tv)
+            refreshPlayButtons()
             return
         }
         // 首屏只建最近 25 条；之后每次「显示更多」**再追加 100 条**（增量，不重建已建行）——
@@ -2420,6 +2486,7 @@ class MainActivity : AppCompatActivity() {
         Skin.apply(llHistory, Skin.colors(this))
         mark("记录卡：换肤完成")
         coldHistRender = false
+        refreshPlayButtons()
         // 重建后把滚动位置放回去（post：等新布局完成再滚，ScrollView 自己会夹到合法范围）
         if (keepY > 0) runCatching { svRoot.post { svRoot.scrollTo(0, keepY) } }
     }
@@ -2464,8 +2531,15 @@ class MainActivity : AppCompatActivity() {
         return more
     }
 
-    /** 记录卡字号缩放：只作用在**标题 / 信息 / 详情**上（小按钮一律不动，用户 2026-10-05） */
+    /**
+     * 记录卡字号缩放：作用在**标题 / 信息 / 详情 / 情绪指令行**上（小按钮不动）。
+     * 2026-12-14 用户：默认（标准档）字号偏小 → 卡片内容基础字号统一 +15%，
+     * 同时依然按「设置 → 记录字号」档位缩放。
+     */
     private fun recScale(base: Float): Float = base * store.recordFontPct / 100f
+    private val REC_TITLE_BASE = 16.1f      // 14 × 1.15
+    private val REC_META_BASE = 13.8f       // 12 × 1.15
+    private val REC_DETAIL_BASE = 14.95f    // 13 × 1.15
 
     private fun buildRow(take: Take): View {
         val row = LinearLayout(this)
@@ -2486,7 +2560,7 @@ class MainActivity : AppCompatActivity() {
         val title = TextView(this)
         title.text = take.text
         title.setTextColor(cTxt)
-        title.textSize = recScale(14f)
+        title.textSize = recScale(REC_TITLE_BASE)
         title.maxLines = 4
         title.ellipsize = android.text.TextUtils.TruncateAt.END
         title.setPadding(0, dp(10), dp(20), 0)     // 顶部 10dp 移到标题上；右侧只让 20dp
@@ -2526,16 +2600,28 @@ class MainActivity : AppCompatActivity() {
         val time = TimeFmt.record(take.createdAt)
         meta.text = getString(R.string.rec_meta, time, take.voiceName, take.format, fmtDur(take.durationMs), charCount(take.text))        // 时长在左、字数最右
         meta.setTextColor(cDim)
-        meta.textSize = recScale(12f)
+        meta.textSize = recScale(REC_META_BASE)
         meta.setPadding(0, dp(3), dp(12), dp(6))
         row.addView(meta)
+
+        // 生成时用的「情绪 / 风格指令」——记录卡常驻显示，不再藏起来
+        val instrLine = if (take.instruction.isNotBlank()) {
+            TextView(this).apply {
+                text = getString(R.string.rec_instr, take.instruction)
+                setTextColor(cDim)
+                textSize = recScale(REC_META_BASE)
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(0, 0, dp(12), dp(4))
+            }.also { row.addView(it) }
+        } else null
 
         // 「属性」收起时隐藏：语速 / 音调 / 音量 / 模型 / 种子
         val detail = TextView(this)
         val modelShown = if (take.model.isBlank()) store.lastModel else take.model
         detail.text = getString(R.string.rec_detail, fmtNum(take.rate), fmtNum(take.pitch), take.volume, modelShown, take.seed)
         detail.setTextColor(cTxt)                  // 与正文一致（不再发灰"隐形"）
-        detail.textSize = recScale(13f)
+        detail.textSize = recScale(REC_DETAIL_BASE)
         detail.setPadding(0, 0, dp(12), dp(2))
         detail.visibility = View.GONE
         row.addView(detail)
@@ -2585,6 +2671,10 @@ class MainActivity : AppCompatActivity() {
             val ex = title.maxLines != Int.MAX_VALUE
             title.maxLines = if (ex) Int.MAX_VALUE else 4
             title.ellipsize = if (ex) null else android.text.TextUtils.TruncateAt.END
+            instrLine?.let { il ->
+                il.maxLines = if (ex) Int.MAX_VALUE else 2
+                il.ellipsize = if (ex) null else android.text.TextUtils.TruncateAt.END
+            }
             if (ex) {
                 detail.visibility = View.VISIBLE
                 detail.alpha = 0f
@@ -2597,6 +2687,7 @@ class MainActivity : AppCompatActivity() {
         }
         title.setOnClickListener { toggleAll() }
         meta.setOnClickListener { toggleAll() }
+        instrLine?.setOnClickListener { toggleAll() }
         detail.setOnClickListener { toggleAll() }
         // 整张卡片都能点开/收起（原来点文字之间的空隙没反应）
         row.setOnClickListener { toggleAll() }
@@ -2636,13 +2727,20 @@ class MainActivity : AppCompatActivity() {
         btnRow.addView(bStar)
         btnRow.addView(bShare)
 
-        // 播放进度：一条 2dp 细线（播放时才出现）
-        val prog = View(this)
-        prog.background = Skin.shapeDp(this, rowColors.acc, null, 0f)   // 圆角 0 → 不撞 Skin 的角色
+        // 播放进度：一条 2dp 细线（保持蓝线、无圆球）；支持点击/拖拽定位
+        val prog = SeekLineView(this)
+        prog.applyTheme(rowColors)
         prog.layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(2)
-        ).apply { topMargin = dp(8) }
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(20)
+        ).apply { bottomMargin = -dp(10) }      // 视觉位置不变：内容下方 8dp 处画 2dp 线
         prog.visibility = View.GONE
+        prog.onSeek = { f ->
+            val mp2 = player
+            if (mp2 != null && playingId == take.id) {
+                val dur = runCatching { mp2.duration }.getOrDefault(-1)
+                if (dur > 0) mp2.seekTo((dur * f).toInt().coerceIn(0, dur))
+            }
+        }
         row.addView(prog)
 
         // 点按反馈：这些小按钮都在卡片里 → 带"留痕"
@@ -2678,9 +2776,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun confirmDelete(take: Take) {
+        val c = Skin.colors(this)
+        val tv = TextView(this).apply {
+            text = take.text
+            textSize = recScale(REC_TITLE_BASE)
+            setTextColor(c.txt)
+            setLineSpacing(0f, 1.25f)
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+        val sc = ScrollView(this).apply {
+            addView(tv)
+            isVerticalScrollBarEnabled = true
+        }
         val dlg = AlertDialog.Builder(this)
             .setTitle(getString(R.string.rec_del_title))
-            .setMessage(take.text.take(60))
+            .setView(sc)
             .setPositiveButton(getString(R.string.common_delete)) { _, _ ->
                 if (playingId == take.id) stopPlayback()
                 takes.remove(take)
@@ -2696,7 +2806,12 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton(getString(R.string.common_cancel), null)
             .create()
-        dlg.setOnShowListener { skinDialog(dlg) }
+        dlg.setOnShowListener {
+            skinDialog(dlg)
+            sc.layoutParams = android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(220)
+            )
+        }
         dlg.show()
     }
 
@@ -2758,7 +2873,7 @@ class MainActivity : AppCompatActivity() {
             val tv = TextView(this)
             tv.text = label
             tv.setTextColor(tint)
-            tv.textSize = 15f
+            tv.textSize = recScale(17.25f)      // 15sp × 1.15，并跟随记录字号设置
             row.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             row.isClickable = true
             row.isFocusable = true
@@ -2940,7 +3055,7 @@ class MainActivity : AppCompatActivity() {
             val tv = TextView(this)
             tv.text = name + if (note.isEmpty()) "" else "    " + note
             tv.setTextColor(c.txt)
-            tv.textSize = 15f
+            tv.textSize = recScale(17.25f)      // 15sp × 1.15，并跟随记录字号设置
             r.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             val act = TextView(this)
             act.text = action
@@ -3118,7 +3233,7 @@ class MainActivity : AppCompatActivity() {
             }
             tv.text = ss
             tv.setTextColor(c.txt)
-            tv.textSize = 13f
+            tv.textSize = recScale(15.0f)       // 13sp × 1.15 ≈ 15sp，并跟随记录字号设置
             tv.isSingleLine = true
             tv.ellipsize = android.text.TextUtils.TruncateAt.END
             tv.setPadding(dp(10), dp(12), dp(12), dp(12))
@@ -3799,6 +3914,21 @@ class MainActivity : AppCompatActivity() {
                 ((v shr 24) and 0xFF).toByte()
             )
         )
+    }
+
+    /** 离开 App / 切到别的软件时收起键盘并清掉输入框焦点：
+     *  否则返回时系统会把键盘自动重新弹出来（用户 2026-12-14 反馈很烦躁）。 */
+    private fun hideImeAndClearFocus() {
+        runCatching {
+            val im = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            im.hideSoftInputFromWindow(window.decorView.windowToken, 0)
+        }
+        currentFocus?.clearFocus()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        hideImeAndClearFocus()
     }
 
     override fun onDestroy() {

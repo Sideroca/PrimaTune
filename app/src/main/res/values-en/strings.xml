@@ -29,6 +29,7 @@
     <string name="rec_sec">%.1f s</string>
     <string name="rec_meta">%1$s · %2$s · %3$s · %4$s · %5$d words</string>
     <string name="rec_detail">Speed %1$s · Pitch %2$s · Volume %3$d · Model %4$s · 🎲 %5$d</string>
+    <string name="rec_instr">Mood / instruction: %1$s</string>
     <string name="rec_play">▶ Play</string>
     <string name="rec_download">Download</string>
     <string name="rec_share">Share</string>
@@ -195,7 +196,7 @@
     <string name="label_wp_page">Settings page wallpaper</string>
     <string name="label_card">Card</string>
     <string name="btn_wp_reset">Restore defaults (wallpaper and intensity)</string>
-    <string name="label_font_scale">Record font size (only affects record card title / info / details; small buttons unaffected)</string>
+    <string name="label_font_scale">Record font size (affects record card title / info / details / instruction and local voice lists; small buttons unaffected)</string>
     <string name="label_indicator">Current voice indicator color</string>
     <string name="hint_rec_search">Search: keyword / voice / date</string>
     <string name="sec_tips">Tips</string>

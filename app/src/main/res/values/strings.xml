@@ -29,6 +29,7 @@
     <string name="rec_sec">%.1f 秒</string>
     <string name="rec_meta">%1$s · %2$s · %3$s · 时长 %4$s · %5$d 字</string>
     <string name="rec_detail">语速 %1$s · 音调 %2$s · 音量 %3$d · 模型 %4$s · 🎲 %5$d</string>
+    <string name="rec_instr">情绪/指令：%1$s</string>
     <string name="rec_play">▶ 播放</string>
     <string name="rec_download">下载</string>
     <string name="rec_share">分享</string>
@@ -195,7 +196,7 @@
     <string name="label_wp_page">设置页壁纸</string>
     <string name="label_card">卡片</string>
     <string name="btn_wp_reset">恢复默认（壁纸与浓度）</string>
-    <string name="label_font_scale">记录字号（只影响记录卡的标题 / 信息 / 详情，小按钮不动）</string>
+    <string name="label_font_scale">记录字号（影响记录卡标题 / 信息 / 详情 / 情绪指令与本地音色列表，小按钮不动）</string>
     <string name="label_indicator">当前音色指示符颜色</string>
     <string name="hint_rec_search">搜索：关键词 / 角色 / 日期</string>
     <string name="sec_tips">提示</string>

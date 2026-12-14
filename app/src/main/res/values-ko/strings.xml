@@ -29,6 +29,7 @@
     <string name="rec_sec">%.1f초</string>
     <string name="rec_meta">%1$s · %2$s · %3$s · %4$s · %5$d자</string>
     <string name="rec_detail">속도 %1$s · 피치 %2$s · 볼륨 %3$d · 모델 %4$s · 🎲 %5$d</string>
+    <string name="rec_instr">감정/지시: %1$s</string>
     <string name="rec_play">▶ 재생</string>
     <string name="rec_download">다운로드</string>
     <string name="rec_share">공유</string>
@@ -195,7 +196,7 @@
     <string name="label_wp_page">설정 페이지 배경화면</string>
     <string name="label_card">카드</string>
     <string name="btn_wp_reset">기본값 복원(배경화면 및 농도)</string>
-    <string name="label_font_scale">기록 글자 크기(기록 카드 제목 / 정보 / 상세에만 영향, 작은 버튼은 그대로)</string>
+    <string name="label_font_scale">기록 글자 크기(기록 카드 제목 / 정보 / 상세 / 감정 지시 / 로컬 음색 목록에 영향, 작은 버튼은 그대로)</string>
     <string name="label_indicator">현재 음색 표시 색상</string>
     <string name="hint_rec_search">검색: 키워드 / 음색 / 날짜</string>
     <string name="sec_tips">팁</string>

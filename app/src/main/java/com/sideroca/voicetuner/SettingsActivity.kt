@@ -724,23 +724,72 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    /** 记录页：试听（用系统 MediaPlayer 直接播本地文件） */
+    /** 记录页：试听 / 播放（用系统 MediaPlayer 直接播本地文件；支持后台播放与进度定位） */
+    private data class RecRowRef(val take: Take, val playBtn: TextView, val prog: SeekLineView)
+    private val recRowRefs = mutableListOf<RecRowRef>()
     private var recPlayer: android.media.MediaPlayer? = null
+    private var recPlayingId: String? = null
     /** 设置页试听的 AudioFocus 代号（旧 completion 迟到时避免误停新播放） */
     private var recFocusToken = 0
+    private val recHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val recProgTick = object : Runnable {
+        override fun run() {
+            val mp = recPlayer ?: return
+            val id = recPlayingId ?: return
+            val r = recRowRefs.firstOrNull { it.take.id == id }
+            if (r != null) {
+                val dur = runCatching { mp.duration }.getOrDefault(-1)
+                if (dur > 0 && !r.prog.dragging) r.prog.setFraction(mp.currentPosition.toFloat() / dur)
+            }
+            recHandler.postDelayed(this, 150)
+        }
+    }
 
     /** 停掉设置页自己的试听（被首页/另一条试听顶掉时也会走这里） */
     private fun stopRecPlayback() {
         try { recPlayer?.stop() } catch (e: Exception) { /* ignore */ }
         try { recPlayer?.release() } catch (e: Exception) { /* ignore */ }
         recPlayer = null
+        recPlayingId = null
+        recHandler.removeCallbacks(recProgTick)
         if (recFocusToken != 0) {
             AudioFocus.abandon(this, recFocusToken)
             recFocusToken = 0
         }
+        refreshRecPlayUi()
     }
 
-    private fun playHistory(t: Take) {
+    /** 刷新记录行：播放按钮显示「▶ 播放 / ⏸ 暂停」，进度条仅在当前条显示（暂停也保留位置） */
+    private fun refreshRecPlayUi() {
+        val mp = recPlayer
+        val playing = runCatching { mp?.isPlaying == true }.getOrDefault(false)
+        val c = Skin.colors(this)
+        for (r in recRowRefs) {
+            val cur = mp != null && recPlayingId == r.take.id
+            val on = cur && playing
+            r.playBtn.text = if (on) getString(R.string.st_pause) else getString(R.string.rec_play)
+            r.playBtn.setTextColor(if (on) c.acc else c.dim)
+            r.prog.visibility = if (cur) View.VISIBLE else View.GONE
+            if (cur && !r.prog.dragging) {
+                val dur = runCatching { mp!!.duration }.getOrDefault(-1)
+                if (dur > 0) r.prog.setFraction(mp!!.currentPosition.toFloat() / dur)
+            }
+        }
+    }
+
+    private fun toggleRecPlayback(t: Take) {
+        val mp = recPlayer
+        if (mp != null && recPlayingId == t.id) {
+            try {
+                if (mp.isPlaying) mp.pause() else mp.start()
+            } catch (e: Exception) { /* ignore */ }
+            refreshRecPlayUi()
+        } else {
+            startRecPlayback(t)
+        }
+    }
+
+    private fun startRecPlayback(t: Take) {
         try {
             stopRecPlayback()
             // 统一由 AudioFocus 仲裁：新的播放会先让上一个持有者停下（跨 Activity 防叠音）
@@ -757,6 +806,7 @@ class SettingsActivity : AppCompatActivity() {
                         .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build()
                 )
+                setWakeMode(applicationContext, android.os.PowerManager.PARTIAL_WAKE_LOCK)
                 setDataSource(f.absolutePath)
                 prepare()
                 start()
@@ -764,10 +814,13 @@ class SettingsActivity : AppCompatActivity() {
                     it.release()
                     if (recPlayer === it) {
                         recPlayer = null
+                        recPlayingId = null
+                        recHandler.removeCallbacks(recProgTick)
                         if (recFocusToken != 0) {
                             AudioFocus.abandon(this@SettingsActivity, recFocusToken)
                             recFocusToken = 0
                         }
+                        refreshRecPlayUi()
                     }
                 }
                 setOnErrorListener { mp, _, _ ->
@@ -775,6 +828,11 @@ class SettingsActivity : AppCompatActivity() {
                     true
                 }
             }
+            recPlayingId = t.id
+            recRowRefs.firstOrNull { it.take.id == t.id }?.prog?.setFraction(0f)
+            recHandler.removeCallbacks(recProgTick)
+            recHandler.post(recProgTick)
+            refreshRecPlayUi()
         } catch (e: Exception) {
             stopRecPlayback()
             Toast.makeText(this, getString(R.string.play_fail, e.message ?: ""), Toast.LENGTH_SHORT).show()
@@ -887,8 +945,11 @@ class SettingsActivity : AppCompatActivity() {
     private var recOnlyFav = false
 
     /** 记录页 = 顶部筛选（搜索框在布局里，这里只建 chip）＋ 列表；两者分开建，搜索时不重建顶部 */
-    /** 记录卡字号缩放：只作用在**标题 / 信息 / 详情**上（小按钮一律不动，用户 2026-10-05） */
+    /** 记录卡字号缩放：作用在**标题 / 信息 / 详情**上（小按钮不动）；默认基础字号 +15% */
     private fun recScale(base: Float): Float = base * store.recordFontPct / 100f
+    private val REC_TITLE_BASE = 16.1f      // 14 × 1.15
+    private val REC_META_BASE = 13.225f     // 11.5 × 1.15
+    private val REC_DETAIL_BASE = 14.95f    // 13 × 1.15
 
     /** 记录字号档位芯片（放在「壁纸属性」卡底部） */
     private fun renderFontScaleChips() {
@@ -1088,7 +1149,7 @@ class SettingsActivity : AppCompatActivity() {
             }
             tv.text = ss
             tv.setTextColor(if (on) c.acc else c.txt)
-            tv.textSize = 14f
+            tv.textSize = recScale(16.1f)       // 14sp × 1.15，并跟随记录字号设置
             tv.isSingleLine = true
             tv.ellipsize = android.text.TextUtils.TruncateAt.END
             tv.setPadding(dp(12f), dp(12f), dp(14f), dp(12f))
@@ -1133,6 +1194,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun renderRecList() {
         llRecords.removeAllViews()
+        recRowRefs.clear()
         val c = Skin.colors(this)
         val favs = store.favTakes
         var takes: List<Take> = store.loadTakes()
@@ -1162,6 +1224,7 @@ class SettingsActivity : AppCompatActivity() {
             tv.textSize = 13f
             tv.setPadding(0, dp(10f), 0, 0)
             llRecords.addView(tv)
+            refreshRecPlayUi()
             return
         }
 
@@ -1187,7 +1250,7 @@ class SettingsActivity : AppCompatActivity() {
             val a = TextView(this)
             a.text = t.text
             a.setTextColor(c.txt)
-            a.textSize = recScale(14f)
+            a.textSize = recScale(REC_TITLE_BASE)
             a.maxLines = 4
             a.ellipsize = android.text.TextUtils.TruncateAt.END
             a.setPadding(0, 0, dp(20f), 0)
@@ -1207,10 +1270,23 @@ class SettingsActivity : AppCompatActivity() {
             x.isFocusable = true
             // 同样的删除 ✕：不做点按特效
             x.setOnClickListener {
+                val c0 = Skin.colors(this)
+                val tvMsg = TextView(this).apply {
+                    text = t.text
+                    textSize = recScale(REC_TITLE_BASE)
+                    setTextColor(c0.txt)
+                    setLineSpacing(0f, 1.25f)
+                    setPadding(dp(20f), dp(8f), dp(20f), dp(8f))
+                }
+                val scMsg = ScrollView(this).apply {
+                    addView(tvMsg)
+                    isVerticalScrollBarEnabled = true
+                }
                 val dd = androidx.appcompat.app.AlertDialog.Builder(this)
                     .setTitle(getString(R.string.rec_del_title))
-                    .setMessage(t.text.take(60))
+                    .setView(scMsg)
                     .setPositiveButton(getString(R.string.common_delete)) { _, _ ->
+                        if (recPlayingId == t.id) stopRecPlayback()
                         val list = store.loadTakes()
                         list.removeAll { it.id == t.id }
                         store.saveTakes(list)
@@ -1223,7 +1299,12 @@ class SettingsActivity : AppCompatActivity() {
                     }
                     .setNegativeButton(getString(R.string.common_cancel), null)
                     .create()
-                dd.setOnShowListener { skinDialog(dd) }
+                dd.setOnShowListener {
+                    skinDialog(dd)
+                    scMsg.layoutParams = android.widget.FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(220f)
+                    )
+                }
                 dd.show()
             }
             head.addView(x)
@@ -1236,7 +1317,7 @@ class SettingsActivity : AppCompatActivity() {
             else getString(R.string.rec_unknown)
             b.text = getString(R.string.rec_meta, TimeFmt.record(t.createdAt), t.voiceName, t.format, durStr, charCount(t.text))
             b.setTextColor(c.dim)
-            b.textSize = recScale(11.5f)
+            b.textSize = recScale(REC_META_BASE)
             b.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(3f) }
@@ -1247,7 +1328,7 @@ class SettingsActivity : AppCompatActivity() {
             val modelShown = if (t.model.isBlank()) store.lastModel else t.model
             d2.text = getString(R.string.rec_detail, t.rate, t.pitch, t.volume, modelShown, t.seed)
             d2.setTextColor(c.txt)                 // 与正文一致（不再发灰"隐形"）
-            d2.textSize = recScale(13f)
+            d2.textSize = recScale(REC_DETAIL_BASE)
             d2.visibility = View.GONE
             d2.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1276,7 +1357,7 @@ class SettingsActivity : AppCompatActivity() {
             play.isClickable = true
             play.isFocusable = true
             fx(play)
-            play.setOnClickListener { playHistory(t) }
+            play.setOnClickListener { toggleRecPlayback(t) }
             bar2.addView(play)
 
             val down = TextView(this)
@@ -1363,6 +1444,23 @@ class SettingsActivity : AppCompatActivity() {
 
             box.addView(bar2)
 
+            // 播放进度：与首页同款蓝色细线（无圆球），支持点击/拖拽定位
+            val prog = SeekLineView(this)
+            prog.applyTheme(c)
+            prog.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(20f)
+            ).apply { bottomMargin = -dp(10f) }
+            prog.visibility = View.GONE
+            prog.onSeek = { f ->
+                val mp = recPlayer
+                if (mp != null && recPlayingId == t.id) {
+                    val dur = runCatching { mp.duration }.getOrDefault(-1)
+                    if (dur > 0) mp.seekTo((dur * f).toInt().coerceIn(0, dur))
+                }
+            }
+            box.addView(prog)
+            recRowRefs.add(RecRowRef(t, play, prog))
+
             // 整卡可点展开/收起（与首页一致；去掉冗余的「属性」按钮）
             box.isClickable = true
             box.setOnClickListener { toggleAll() }
@@ -1385,6 +1483,7 @@ class SettingsActivity : AppCompatActivity() {
             }
             llRecords.addView(more)
         }
+        refreshRecPlayUi()
     }
 
     /** 保存键：把「模型」页的接口字段落盘 */
@@ -1705,7 +1804,14 @@ class SettingsActivity : AppCompatActivity() {
         }
         (etModel as? android.widget.AutoCompleteTextView)?.let { ac ->
             ac.setAdapter(ContainsAdapter(this, TtsProviders.modelDisplays(providerId)))
-            ac.threshold = 1
+            ac.threshold = 0
+            val showModels = {
+                ac.setAdapter(ContainsAdapter(this, TtsProviders.modelDisplays(store.providerId)))
+                ac.threshold = 0
+                ac.showDropDown()
+            }
+            ac.setOnClickListener { showModels() }
+            ac.setOnFocusChangeListener { _, has -> if (has) showModels() }
         }
         val saved = store.lastModel
         val model = if (saved.isNotBlank() && saved in p.models) saved else p.models.firstOrNull().orEmpty()
@@ -2455,8 +2561,14 @@ https://github.com/Sideroca?tab=repositories""".trimIndent()
 
     override fun onPause() {
         super.onPause()
-        // 离开设置页就停掉试听（否则回到主页时可能和新生成的结果"两个声音一起响"）
-        stopRecPlayback()
+        // 播放**不随 onPause 停止**：切到别的软件继续放（用户 2026-12-14 要求后台播放）；
+        // 真正离开页面（onDestroy）才收掉。
+        // 离开时收起键盘并清掉焦点，避免回来时键盘自动弹出
+        runCatching {
+            val im = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            im.hideSoftInputFromWindow(window.decorView.windowToken, 0)
+        }
+        currentFocus?.clearFocus()
     }
 
     override fun onDestroy() {

@@ -43,7 +43,8 @@ Android 原生（**Kotlin + View，无 Compose**）。**"轻内核、重前端"�
 - **音色 ↔ 厂商**：`VoiceProviders.of(id, customs)` → providerId / `cosyvoice-*` 前缀 / 未知；主页生成与闹钟预生成都会**先校验再发请求**，不匹配直接提示/失败。闹钟音色列表 `voicesForProvider()` 按厂商过滤。
 - **播放**：`AudioFocus` 是 App 内唯一仲裁；新播放先回调上一个持有者 stop；带 token 防旧 completion 误停新播放。`KeepAliveService` 用 dataSync 前台服务 + WakeLock 保后台生成；TTS 请求并发：主页单请求、试听在主生成期间不发 TTS、闹钟预生成最多 3 条并行。
 - **记录**：正文默认 4 行；无保存上限；分页只影响渲染；筛选按「内置目录 → 自建创建顺序 → 已删除但仍有记录」；选中音色失效自动清空。
-- **快删**：多译版同版删 2 字 → 整版删除，光标回开头防连删；风格指令 2s 内删 3 字 → 整框清空（1~2 字为微调）。
+- **快删**：多译版 / 风格指令：**单次按住删除键连续删除 >1.8s** → 整版 / 整框清空（光标回开头防连删）；普通逐字删除不触发。
+- **记录播放**：首页与设置页记录卡都有蓝色细线进度条（`SeekLineView`，无圆球，支持点击/拖拽 seek）；设置页支持后台播放（onPause 不停，onDestroy 才停）。
 - **备份**：`Backup.kt` zip = 记录/音频/自建音色/收藏/试听模板 + manifest；**不含 API Key**；恢复只增不删；设置记录页底部显示记录数/占用/上次备份。
 - **多语言**：`Loc`（AppCompat **per-app locale**）+ `Store.lang`；文案在 `res/values*/strings.xml`（默认中文）。首次安装走 `WelcomeActivity` 选语言。
 

@@ -51,6 +51,13 @@ class AlarmService : Service() {
         private const val LIVE_GEN_LIMIT_MS = 60_000L   // 几十字稿 1 分钟内能成；超时＝失败
 
         /**
+         * 闹钟播放增益：USAGE_ALARM 在系统层已经 1:1 跟随「设置 → 声音 → 闹钟音量」；
+         * 这里再做一次输出校准（0.8）——TTS 人声峰值比系统闹钟铃声更响，用户 2026-12-14 反馈
+         * 「玲珑调音闹钟比手机闹钟大一些」，压低一点让两者听感一致。
+         */
+        private const val ALARM_GAIN = 0.8f
+
+        /**
          * 预生成缓存的**配置指纹**。
          *
          * 为什么需要（用户 2026-10-14 报"改成爱布拉娜却还播迷迭香"）：
@@ -278,7 +285,7 @@ class AlarmService : Service() {
                 ringing = true
                 startFg(NOTI_PREGEN, pregenNoti(getString(R.string.alarm_title), getString(R.string.alarm_selfcheck_running)), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
                 status("自检：系统闹钟把进程拉起来了 ✅（这条就是「广播有没有送达」的铁证）")
-                vol = 1f
+                vol = ALARM_GAIN
                 if (cachedFiles().isNotEmpty()) { files = cachedFiles(); idx = 0; playCurrent() }
                 else status("自检：没有可用语音 → 不出声（自检只验「系统会不会把进程拉起来」）")
                 handler.postDelayed({ stopPlayback(); stopSelf(startId) }, 12_000)
@@ -503,7 +510,7 @@ class AlarmService : Service() {
         ringing = true
         acquireWake()
         files = cachedFiles()
-        vol = 1f                                      // 音量**恒定**（不做渐强）
+        vol = ALARM_GAIN                              // 跟随系统闹钟音量；恒定（不做渐强）
         status("响铃：预生成文件 ${files.size} 段（生成中=$generating，手测=$isManualTest）")
         launchRingUi()
         if (files.isNotEmpty()) {

@@ -29,6 +29,7 @@
     <string name="rec_sec">%.1f 秒</string>
     <string name="rec_meta">%1$s · %2$s · %3$s · %4$s · %5$d 字</string>
     <string name="rec_detail">速度 %1$s · ピッチ %2$s · 音量 %3$d · モデル %4$s · 🎲 %5$d</string>
+    <string name="rec_instr">感情 / 指示：%1$s</string>
     <string name="rec_play">▶ 再生</string>
     <string name="rec_download">ダウンロード</string>
     <string name="rec_share">共有</string>
@@ -195,7 +196,7 @@
     <string name="label_wp_page">設定ページの壁紙</string>
     <string name="label_card">カード</string>
     <string name="btn_wp_reset">既定に戻す（壁紙と濃度）</string>
-    <string name="label_font_scale">記録の文字サイズ（記録カードのタイトル / 情報 / 詳細のみ。小ボタンは変わりません）</string>
+    <string name="label_font_scale">記録の文字サイズ（記録カードのタイトル / 情報 / 詳細 / 感情指示とローカル音色リストに影響。小ボタンは変わりません）</string>
     <string name="label_indicator">現在の音色インジケーター色</string>
     <string name="hint_rec_search">検索：キーワード / 音色 / 日付</string>
     <string name="sec_tips">ヒント</string>

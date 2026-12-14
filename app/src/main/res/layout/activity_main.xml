@@ -459,9 +459,10 @@
 
                 <TextView style="@style/VtLabel" android:text="model" />
 
-                <EditText
+                <AutoCompleteTextView
                     android:id="@+id/etModel"
                     style="@style/VtInput"
+                    android:completionThreshold="0"
                     android:hint="@string/hint_model"
                     android:importantForAutofill="no"
                     android:inputType="text"
@@ -729,7 +730,7 @@
             android:layout_marginTop="16dp"
             android:layout_marginBottom="20dp"
             android:gravity="center"
-            android:text="v1.10.2 · deepseek-v4.1-flash∠( ᐛ 」∠)_"
+            android:text="v1.10.3 · deepseek-v4.1-flash∠( ᐛ 」∠)_"
             android:textColor="@color/hint"
             android:textSize="11sp" />
     </LinearLayout>
