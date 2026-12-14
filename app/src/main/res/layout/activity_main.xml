@@ -306,14 +306,6 @@
             android:layout_width="match_parent"
             android:layout_height="0dp" />
 
-        <TextView
-            android:id="@+id/tvStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:textColor="@color/dim"
-            android:textSize="13sp" />
-
         <!-- 结果 -->
         <LinearLayout
             android:id="@+id/cardResult"
@@ -363,7 +355,9 @@
         </LinearLayout>
 
         <!-- 历史 -->
-        <LinearLayout style="@style/VtCard">
+        <LinearLayout
+            style="@style/VtCard"
+            android:layout_marginTop="6dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -434,7 +428,7 @@
             android:layout_marginTop="16dp"
             android:layout_marginBottom="20dp"
             android:gravity="center"
-            android:text="v1.10.7 · deepseek-v4.1-flash∠( ᐛ 」∠)_"
+            android:text="v1.10.8 · deepseek-v4.1-flash∠( ᐛ 」∠)_"
             android:textColor="@color/hint"
             android:textSize="11sp" />
     </LinearLayout>
@@ -445,7 +439,7 @@
         android:id="@+id/actionDock"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
+        android:layout_gravity="top"
         android:orientation="vertical"
         android:paddingStart="14dp"
         android:paddingEnd="14dp"
@@ -471,7 +465,7 @@
                 android:id="@+id/btnGenerate"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="14dp"
                 android:background="@drawable/bg_btn_primary"
                 android:clickable="true"
                 android:focusable="true"
@@ -496,6 +490,14 @@
                 android:textColor="@color/dim"
                 android:textSize="14sp"
                 android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/tvStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textColor="@color/dim"
+                android:textSize="13sp" />
 
     </LinearLayout>
 

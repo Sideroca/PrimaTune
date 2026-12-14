@@ -326,29 +326,59 @@ class MainActivity : AppCompatActivity() {
             val scrollRoot = findViewById<View>(R.id.svRoot)
             val overlayV = findViewById<View>(R.id.paramOverlay)
             val dockV = findViewById<View>(R.id.actionDock)
+            val anchorV = findViewById<View>(R.id.paramAnchor)
             var topInset = 0
-            fun refreshScrollBottom() {
-                scrollRoot.setPadding(0, topInset, 0, dockV.height + dp(8))
+            var bottomInset = 0
+            var imeInset = 0
+            var dockTop = -1
+            fun placeDock() {
+                val rootH = mainRoot.height
+                if (rootH <= 0) return
+                if (dockTop < 0 && dockV.height > 0) {
+                    val a = IntArray(2)
+                    anchorV.getLocationInWindow(a)
+                    val r = IntArray(2)
+                    mainRoot.getLocationInWindow(r)
+                    if (a[1] > 0) {
+                        // 恢复到 v1.10.6 按钮所在的位置（文本卡片下方），但作为独立浮层固定不动
+                        var top = a[1] - r[1] + dp(12)
+                        val minTop = topInset + dp(4)
+                        val maxTop = (rootH - bottomInset - dockV.height - dp(8)).coerceAtLeast(minTop)
+                        top = top.coerceIn(minTop, maxTop)
+                        dockTop = top
+                        val lp = dockV.layoutParams as? android.widget.FrameLayout.LayoutParams
+                        if (lp != null) {
+                            lp.gravity = Gravity.TOP
+                            lp.topMargin = top
+                            dockV.layoutParams = lp
+                        }
+                    }
+                }
+                if (dockTop >= 0) {
+                    // 键盘弹出：内容不动（adjustNothing），仅当浮层会被键盘遮住时把它抬到键盘上方
+                    val shift = if (imeInset > 0) {
+                        val dockBottom = dockTop + dockV.height
+                        (dockBottom - (rootH - imeInset - dp(6))).coerceAtLeast(0)
+                    } else 0
+                    dockV.translationY = -shift.toFloat()
+                }
             }
             androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainRoot) { _, insets ->
                 val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
                 val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
                 topInset = bars.top
-                // 键盘弹出时：只有底部操作坞浮到键盘上方；滚动内容不被挤压/抬高（adjustNothing，键盘直接覆盖内容区）
-                if (ime.bottom > 0) {
-                    dockV.setPadding(dp(14), 0, dp(14), dp(10))
-                    dockV.translationY = -ime.bottom.toFloat()
-                } else {
-                    dockV.setPadding(dp(14), 0, dp(14), bars.bottom + dp(10))
-                    dockV.translationY = 0f
-                }
+                bottomInset = bars.bottom
+                imeInset = ime.bottom
+                scrollRoot.setPadding(0, bars.top, 0, bars.bottom)
                 overlayV.setPadding(0, bars.top, 0, bars.bottom)
-                refreshScrollBottom()
-                dockV.post { refreshScrollBottom() }
+                placeDock()
+                dockV.post { placeDock() }
                 insets
             }
-            dockV.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> refreshScrollBottom() }
+            dockV.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeDock() }
+            mainRoot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeDock() }
             androidx.core.view.ViewCompat.requestApplyInsets(mainRoot)
+            mainRoot.post { placeDock() }
         }
         // 卡片顶距只由卡片自己的 paddingTop 决定（把"卡片里第一个元素"的上边距清零，避免两者叠加）
         LayoutFix.flattenCardFirstTop(window.decorView, dp(8))
