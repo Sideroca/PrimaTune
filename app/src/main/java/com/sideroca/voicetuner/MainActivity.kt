@@ -325,68 +325,13 @@ class MainActivity : AppCompatActivity() {
             val mainRoot = findViewById<View>(R.id.mainRoot)
             val scrollRoot = findViewById<View>(R.id.svRoot)
             val overlayV = findViewById<View>(R.id.paramOverlay)
-            val dockV = findViewById<View>(R.id.actionDock)
-            val placeholderV = findViewById<View>(R.id.actionPlaceholder)
-            val llRootV = findViewById<View>(R.id.llRoot)
-            val btnGenV = findViewById<View>(R.id.btnGenerate)
-            var topInset = 0
-            var bottomInset = 0
-            // 生成 / 智能填参按钮：独立浮层，固定在中下部（生成按钮中心约屏高 68%），不随内容滚动、不抖动
-            fun applyDockLayout() {
-                val rootH = mainRoot.height
-                val dockH = dockV.height
-                val genH = btnGenV.height
-                if (rootH <= 0 || dockH <= 0 || genH <= 0) return
-                val gapBelow = dp(12)
-                // 按“生成按钮中心 = 屏高 68%”反推浮层顶边，适配不同字号/语言下的按钮实际高度
-                val genCenterOffset = btnGenV.top + genH / 2f
-                var top = (rootH * 0.68f - genCenterOffset).toInt()
-                val minTop = topInset + dp(8)
-                val maxTop = rootH - bottomInset - dockH - dp(12)
-                top = top.coerceIn(minTop, maxTop)
-                val lp = dockV.layoutParams as android.widget.FrameLayout.LayoutParams
-                if (lp.gravity != Gravity.TOP || lp.topMargin != top || lp.bottomMargin != 0) {
-                    lp.gravity = Gravity.TOP
-                    lp.topMargin = top
-                    lp.bottomMargin = 0
-                    dockV.layoutParams = lp
-                }
-                dockV.translationY = 0f
-                // 上下关系：文案卡下方自然留白；本地记录排在按钮下方，与按钮保持 12dp 适中距离
-                val pLoc = IntArray(2)
-                placeholderV.getLocationInWindow(pLoc)
-                val rLoc = IntArray(2)
-                mainRoot.getLocationInWindow(rLoc)
-                val cardBottomContent = (pLoc[1] - rLoc[1]) + scrollRoot.scrollY
-                val histMarginTop = dp(6)
-                val histTopTarget = maxOf(top + dockH, cardBottomContent) + gapBelow
-                val needH = (histTopTarget - cardBottomContent - histMarginTop).coerceAtLeast(0)
-                val phLp = placeholderV.layoutParams
-                if (phLp.height != needH) {
-                    phLp.height = needH
-                    placeholderV.layoutParams = phLp
-                }
-                // 浮层不在屏底了：底部只需避让系统导航栏，保留自然页脚留白
-                val wantScrollBottom = bottomInset + dp(20)
-                if (scrollRoot.paddingBottom != wantScrollBottom || scrollRoot.paddingTop != topInset) {
-                    scrollRoot.setPadding(0, topInset, 0, wantScrollBottom)
-                }
-                if (dockV.visibility != View.VISIBLE) dockV.visibility = View.VISIBLE
-            }
             androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainRoot) { _, insets ->
                 val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-                topInset = bars.top
-                bottomInset = bars.bottom
+                scrollRoot.setPadding(0, bars.top, 0, bars.bottom)
                 overlayV.setPadding(0, bars.top, 0, bars.bottom)
-                applyDockLayout()
-                dockV.post { applyDockLayout() }
                 insets
             }
-            dockV.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyDockLayout() }
-            llRootV.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyDockLayout() }
-            mainRoot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyDockLayout() }
             androidx.core.view.ViewCompat.requestApplyInsets(mainRoot)
-            mainRoot.post { applyDockLayout() }
         }
         // 卡片顶距只由卡片自己的 paddingTop 决定（把"卡片里第一个元素"的上边距清零，避免两者叠加）
         LayoutFix.flattenCardFirstTop(window.decorView, dp(8))
@@ -696,7 +641,7 @@ class MainActivity : AppCompatActivity() {
             leftMargin = margin
             rightMargin = margin
         }
-        // 先按基础内距量一次高度，再把顶部内距向上扩出约卡片高度的 8%
+        // 顶部留白收紧到普通卡片内距（不再额外扩 8%），避免「种子」上方空白过大
         val baseTopPadding = dp(8)
         card.setPadding(card.paddingLeft, baseTopPadding, card.paddingRight, card.paddingBottom)
         card.measure(
@@ -704,17 +649,9 @@ class MainActivity : AppCompatActivity() {
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
         val h0 = card.measuredHeight
-        val extraTop = (h0 * 0.08f).toInt()
-        card.setPadding(card.paddingLeft, baseTopPadding + extraTop, card.paddingRight, card.paddingBottom)
-        card.measure(
-            View.MeasureSpec.makeMeasureSpec(cardW, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        )
-        val cardH = card.measuredHeight
         val availH = (root.height - overlay.paddingTop - overlay.paddingBottom).coerceAtLeast(1)
         val topPad = if (h0 + dp(20) <= availH) {
-            // 底边保持原位，新增高度全部向上扩出
-            (((availH - h0) / 2) - extraTop).coerceAtLeast(dp(8))
+            ((availH - h0) / 2).coerceAtLeast(dp(8))
         } else {
             dp(12)      // 内容高于可视区：贴顶显示，内部 ScrollView 上下滚动
         }
