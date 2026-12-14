@@ -328,45 +328,49 @@ class MainActivity : AppCompatActivity() {
             val dockV = findViewById<View>(R.id.actionDock)
             val placeholderV = findViewById<View>(R.id.actionPlaceholder)
             val llRootV = findViewById<View>(R.id.llRoot)
+            var topInset = 0
             var bottomInset = 0
-            fun placeDock() {
-                val rootH = mainRoot.height
-                if (rootH <= 0 || dockV.height <= 0) return
+            // 生成 / 智能填参按钮固定在屏幕底部（独立图层，不随内容滚动、不再每帧重算位置 → 不抖也不会上跑）
+            fun applyDockLayout() {
+                val dockH = dockV.height
+                if (dockH <= 0) return
                 val gapTop = dp(12)
-                // 占位块与浮层同高：本地记录卡自然排在按钮下方；平时浮层正好盖在占位上，看起来就是普通内联按钮
-                val needH = gapTop + dockV.height
+                // 正文流里保留一个同高占位：本地记录仍在按钮下方，页面顺序不变
+                val needH = gapTop + dockH
                 val phLp = placeholderV.layoutParams
                 if (phLp.height != needH) {
                     phLp.height = needH
                     placeholderV.layoutParams = phLp
                 }
-                val pLoc = IntArray(2)
-                placeholderV.getLocationInWindow(pLoc)
-                val rLoc = IntArray(2)
-                mainRoot.getLocationInWindow(rLoc)
-                if (pLoc[1] <= 0) return
-                var top = pLoc[1] - rLoc[1] + gapTop
-                // 只有内容太长把按钮推过屏幕底部时，才吸附在可视区底部（平时完全跟着原位滚动，不露馅）
-                val maxTop = mainRoot.height - bottomInset - dockV.height - dp(8)
-                if (top > maxTop) top = maxTop
-                dockV.translationY = top.toFloat()
+                // 底部避让系统导航栏
+                val lp = dockV.layoutParams as android.widget.FrameLayout.LayoutParams
+                val wantBottom = bottomInset + dp(12)
+                if (lp.bottomMargin != wantBottom) {
+                    lp.bottomMargin = wantBottom
+                    dockV.layoutParams = lp
+                }
+                dockV.translationY = 0f
+                // 滚动到底时，记录和页脚可以完整露在按钮上方
+                val wantScrollBottom = bottomInset + dockH + gapTop
+                if (scrollRoot.paddingBottom != wantScrollBottom || scrollRoot.paddingTop != topInset) {
+                    scrollRoot.setPadding(0, topInset, 0, wantScrollBottom)
+                }
                 if (dockV.visibility != View.VISIBLE) dockV.visibility = View.VISIBLE
             }
             androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainRoot) { _, insets ->
                 val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                topInset = bars.top
                 bottomInset = bars.bottom
-                scrollRoot.setPadding(0, bars.top, 0, bars.bottom)
                 overlayV.setPadding(0, bars.top, 0, bars.bottom)
-                placeDock()
-                dockV.post { placeDock() }
+                applyDockLayout()
+                dockV.post { applyDockLayout() }
                 insets
             }
-            dockV.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeDock() }
-            llRootV.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeDock() }
-            mainRoot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeDock() }
-            scrollRoot.setOnScrollChangeListener { _, _, _, _, _ -> placeDock() }
+            dockV.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyDockLayout() }
+            llRootV.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyDockLayout() }
+            mainRoot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyDockLayout() }
             androidx.core.view.ViewCompat.requestApplyInsets(mainRoot)
-            mainRoot.post { placeDock() }
+            mainRoot.post { applyDockLayout() }
         }
         // 卡片顶距只由卡片自己的 paddingTop 决定（把"卡片里第一个元素"的上边距清零，避免两者叠加）
         LayoutFix.flattenCardFirstTop(window.decorView, dp(8))
