@@ -11,8 +11,8 @@ android {
         applicationId = "com.sideroca.voicetuner"
         minSdk = 26
         targetSdk = 34
-        versionCode = 119
-        versionName = "1.10.15"
+        versionCode = 120
+        versionName = "1.10.16"
     }
 
     signingConfigs {
