@@ -323,15 +323,42 @@ class MainActivity : AppCompatActivity() {
         mark("setContentView 之后（窗口已铺）")
         runCatching {
             val mainRoot = findViewById<View>(R.id.mainRoot)
-            val scrollRoot = findViewById<View>(R.id.svRoot)
+            val topScroll = findViewById<View>(R.id.svRoot)
+            val bottomScroll = findViewById<View>(R.id.svBottom)
+            val dockV = findViewById<View>(R.id.actionDock)
+            val cardTop = findViewById<View>(R.id.cardTop)
             val overlayV = findViewById<View>(R.id.paramOverlay)
+            var insetsReady = false
+            var panesConfigured = false
+            fun configurePanes() {
+                if (panesConfigured || !insetsReady) return
+                val rootH = mainRoot.height
+                if (rootH <= 0 || cardTop.height <= 0 || dockV.height <= 0) return
+                val cLoc = IntArray(2)
+                cardTop.getLocationInWindow(cLoc)
+                val rLoc = IntArray(2)
+                mainRoot.getLocationInWindow(rLoc)
+                val cardBottom = cLoc[1] + cardTop.height - rLoc[1]
+                // 文本卡片与智能填参之间留 10dp；上方区域固定高度，内容变长只在其内部向下滚动
+                val maxTop = rootH - dockV.height - dp(150)
+                val topH = (cardBottom + dp(10)).coerceIn(dp(200), maxTop)
+                val lpTop = topScroll.layoutParams as LinearLayout.LayoutParams
+                lpTop.height = topH
+                lpTop.weight = 0f
+                topScroll.layoutParams = lpTop
+                panesConfigured = true
+            }
             androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainRoot) { _, insets ->
                 val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-                scrollRoot.setPadding(0, bars.top, 0, bars.bottom)
+                topScroll.setPadding(0, bars.top, 0, 0)
+                bottomScroll.setPadding(0, 0, 0, bars.bottom)
                 overlayV.setPadding(0, bars.top, 0, bars.bottom)
+                insetsReady = true
+                mainRoot.post { configurePanes() }
                 insets
             }
             androidx.core.view.ViewCompat.requestApplyInsets(mainRoot)
+            mainRoot.post { configurePanes() }
         }
         // 卡片顶距只由卡片自己的 paddingTop 决定（把"卡片里第一个元素"的上边距清零，避免两者叠加）
         LayoutFix.flattenCardFirstTop(window.decorView, dp(8))
@@ -818,6 +845,7 @@ class MainActivity : AppCompatActivity() {
         tvVoiceNote = findViewById(R.id.tvVoiceNote)
         btnCreateVoice = findViewById(R.id.btnCreateVoice)
         etText = findViewById(R.id.etText)
+        (etText as? ScrollBodyEditText)?.bindScrollTarget(svRoot)
         btnClearText = findViewById(R.id.btnClearText)
         // 清空叉号：仅清空文本，不改变其它参数
         btnClearText.setOnClickListener {
