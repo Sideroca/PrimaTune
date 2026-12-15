@@ -326,28 +326,54 @@ class MainActivity : AppCompatActivity() {
             val topScroll = findViewById<View>(R.id.svRoot)
             val bottomScroll = findViewById<View>(R.id.svBottom)
             val dockV = findViewById<View>(R.id.actionDock)
+            val dockSlot = findViewById<View>(R.id.dockSlot)
             val cardTop = findViewById<View>(R.id.cardTop)
             val overlayV = findViewById<View>(R.id.paramOverlay)
             var insetsReady = false
             var panesConfigured = false
+            var dockTopPx = -1
+            fun applyDockSlot() {
+                val dockH = dockV.height
+                if (dockH <= 0) return
+                // 悬浮按钮实际高度会随「取消/状态」行显示而变化：同步占位高度，底部记录区自动让位
+                val slotH = dockH + dp(12)
+                val lpSlot = dockSlot.layoutParams
+                if (lpSlot.height != slotH) {
+                    lpSlot.height = slotH
+                    dockSlot.layoutParams = lpSlot
+                }
+                val lpDock = dockV.layoutParams as android.widget.FrameLayout.LayoutParams
+                if (dockTopPx >= 0 && (lpDock.topMargin != dockTopPx || lpDock.gravity != Gravity.TOP)) {
+                    lpDock.gravity = Gravity.TOP
+                    lpDock.topMargin = dockTopPx
+                    dockV.layoutParams = lpDock
+                }
+                if (dockV.visibility != View.VISIBLE) dockV.visibility = View.VISIBLE
+            }
             fun configurePanes() {
                 if (panesConfigured || !insetsReady) return
                 val rootH = mainRoot.height
-                if (rootH <= 0 || cardTop.height <= 0 || dockV.height <= 0) return
+                if (rootH <= 0 || cardTop.height <= 0 || dockV.height <= 0) {
+                    mainRoot.post { configurePanes() }
+                    return
+                }
                 val cLoc = IntArray(2)
                 cardTop.getLocationInWindow(cLoc)
                 val rLoc = IntArray(2)
                 mainRoot.getLocationInWindow(rLoc)
                 val cardBottom = cLoc[1] + cardTop.height - rLoc[1]
-                // 文本卡片与智能填参之间留 10dp；上方区域固定高度，内容变长只在其内部向下滚动
-                val maxTop = rootH - dockV.height - dp(150)
-                val topH = (cardBottom + dp(10)).coerceIn(dp(200), maxTop)
+                // 上方卡片与悬浮按钮之间 12dp；按钮浮在上层、不占卡片背景
+                val maxTop = rootH - dockV.height - dp(12) - dp(150)
+                val topH = (cardBottom + dp(12)).coerceIn(dp(200), maxTop)
+                dockTopPx = topH
                 val lpTop = topScroll.layoutParams as LinearLayout.LayoutParams
                 lpTop.height = topH
                 lpTop.weight = 0f
                 topScroll.layoutParams = lpTop
+                applyDockSlot()
                 panesConfigured = true
             }
+            dockV.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (panesConfigured) applyDockSlot() }
             androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainRoot) { _, insets ->
                 val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
                 topScroll.setPadding(0, bars.top, 0, 0)
@@ -787,7 +813,7 @@ class MainActivity : AppCompatActivity() {
         if (::store.isInitialized && ::paramOverlay.isInitialized && !paramsShown) {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    val edge = dp(22)
+                    val edge = dp(30)
                     val w = resources.displayMetrics.widthPixels
                     edgeArmed = false
                     if (ev.x <= edge) {
@@ -802,7 +828,7 @@ class MainActivity : AppCompatActivity() {
                     if (edgeArmed) {
                         val dx = ev.x - edgeStartX
                         val dy = ev.y - edgeStartY
-                        if (Math.abs(dx) > dp(26) && Math.abs(dx) > Math.abs(dy) * 1.2f) {
+                        if (Math.abs(dx) > dp(16) && Math.abs(dx) > Math.abs(dy) * 1.1f) {
                             if ((edgeFromLeft && dx > 0) || (!edgeFromLeft && dx < 0)) {
                                 edgeArmed = false
                                 edgeTriggered = true
@@ -810,7 +836,7 @@ class MainActivity : AppCompatActivity() {
                                 return true
                             }
                         }
-                        if (Math.abs(dy) > dp(40) && Math.abs(dy) > Math.abs(dx) * 1.5f) {
+                        if (Math.abs(dy) > dp(55) && Math.abs(dy) > Math.abs(dx) * 1.5f) {
                             edgeArmed = false
                         }
                     }
