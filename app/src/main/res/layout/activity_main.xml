@@ -324,13 +324,16 @@
     </ScrollView>
 
     <!-- 固定操作栏：像设置页「主题」标题一样常驻，滚动两侧内容时按钮都不动 -->
+        <!-- 第二区块：智能填参 + 生成（独立卡片区块；固定不动，像设置页「主题」标题） -->
         <LinearLayout
             android:id="@+id/actionDock"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginStart="14dp"
+            android:layout_marginEnd="14dp"
+            android:background="@drawable/bg_card"
             android:orientation="vertical"
-            android:paddingStart="14dp"
-            android:paddingEnd="14dp">
+            android:padding="10dp">
 
             <!-- 智能填参：给 LLM 一条请求 → 自动选厂商 + 写风格指令 + 生成纠错表 -->
             <TextView
@@ -526,7 +529,7 @@
             android:layout_marginTop="16dp"
             android:layout_marginBottom="20dp"
             android:gravity="center"
-            android:text="v1.10.13 · deepseek-v4.1-flash∠( ᐛ 」∠)_"
+            android:text="v1.10.14 · deepseek-v4.1-flash∠( ᐛ 」∠)_"
             android:textColor="@color/hint"
             android:textSize="11sp" />
         </LinearLayout>
