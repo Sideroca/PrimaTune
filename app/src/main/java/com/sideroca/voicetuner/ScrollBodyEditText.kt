@@ -47,24 +47,20 @@ class ScrollBodyEditText @JvmOverloads constructor(
         return (l.height + paddingTop + paddingBottom - height).coerceAtLeast(0)
     }
 
-    /** 先滚文本框自身；返回滚不动的剩余位移，交给外层页面 */
-    private fun scrollTextBy(dy: Int): Int {
+    /** 只滚文本框自身（起始点落在文本框内时，绝不带动外层页面滚动） */
+    private fun scrollTextBy(dy: Int) {
         val range = maxContentScroll()
-        if (range <= 0) return dy
+        if (range <= 0) return
         val old = scrollY
         val target = (old + dy).coerceIn(0, range)
         if (target != old) scrollTo(scrollX, target)
-        return dy - (target - old)
-    }
-
-    private fun scrollPageBy(dy: Int) {
-        val target = scrollTarget ?: (parent as? View) ?: return
-        target.scrollBy(0, dy)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                // 手指起点在文本框内：立即禁止外层页面拦截，滑动只翻文本框
+                parent?.requestDisallowInterceptTouchEvent(true)
                 downY = event.y
                 lastY = event.y
                 dragging = false
@@ -81,10 +77,7 @@ class ScrollBodyEditText @JvmOverloads constructor(
                 }
                 if (dragging) {
                     val dy = (lastY - event.y).toInt()
-                    if (dy != 0) {
-                        val rest = scrollTextBy(dy)
-                        if (rest != 0) scrollPageBy(rest)
-                    }
+                    if (dy != 0) scrollTextBy(dy)
                     lastY = event.y
                     return true
                 }
@@ -105,6 +98,7 @@ class ScrollBodyEditText @JvmOverloads constructor(
                     return true
                 }
                 velocity.clear()
+                parent?.requestDisallowInterceptTouchEvent(false)
                 val handled = super.onTouchEvent(event)
                 requestFocus()
                 post {
