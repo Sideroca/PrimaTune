@@ -1569,10 +1569,15 @@ class MainActivity : AppCompatActivity() {
             ui {
                 tagRes = if (out == null) (err ?: getString(R.string.toast_req_fail)) else {
                     val tagged = stripCodeFence(out).trim()
-                    val hasTag = tagged.isNotEmpty() && tagged != text &&
-                        Regex("[\\[（(<]").containsMatchIn(tagged)
+                    // 安全网：必须保留原文全部字词、只是额外插入标签；
+                    // 否则（例如模型只回了情绪描述/标签）一律不覆盖正文，避免生成时念错内容
+                    val tagRe = Regex("""\[[^\]]{1,80}\]|（[^）]{1,80}）|\([^)]{1,80}\)|<[^>]{1,80}>""")
+                    val hasTag = tagged.isNotEmpty() && tagged != text && tagRe.containsMatchIn(tagged)
+                    val stripped = tagged.replace(tagRe, "").filterNot { it.isWhitespace() }
+                    val orig = text.filterNot { it.isWhitespace() }
                     when {
                         !hasTag -> getString(R.string.smartfill_tag_none)
+                        stripped != orig -> getString(R.string.smartfill_tag_none)
                         else -> { etText.setText(tagged); OK }
                     }
                 }
