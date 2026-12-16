@@ -177,6 +177,8 @@ class MainActivity : AppCompatActivity() {
     }
     private var currentTake: Take? = null
     private var busy = false
+    /** 「✅ 完成」状态出现的时间（用于短暂显示后自动消失） */
+    private var doneStatusAt = 0L
     /** 高级参数里的 model 是否被用户手改过（onResume 时据此决定要不要用 store 覆盖） */
     private var modelTouched = false
     private var suppressModelWatch = false
@@ -349,7 +351,8 @@ class MainActivity : AppCompatActivity() {
                 val etBottom = etTop + etTextV.height
                 val genBottom = gLoc[1] - rLoc[1] + genV.height + scrollY
                 val below = genBottom - etBottom
-                val avail = rootH - bottomInset - dp(12) - etTop - below
+                // 极限位置在基础上再上移 3px（用户指定）
+                val avail = rootH - bottomInset - dp(12) - etTop - below - 3
                 (etTextV as? android.widget.TextView)?.maxHeight = avail.coerceAtLeast(dp(80))
                 maxHeightSet = true
             }
@@ -441,6 +444,7 @@ class MainActivity : AppCompatActivity() {
         val ek = effectiveKey()
         if (etApiKey.text.toString() != ek) etApiKey.setText(ek)
         (etApiKey as? android.widget.AutoCompleteTextView)?.setAdapter(ContainsAdapter(this, keyHistory()))
+        clearDoneStatusIfStale()
     }
 
     /**
@@ -929,6 +933,8 @@ class MainActivity : AppCompatActivity() {
                     android.view.inputmethod.BaseInputConnection.getComposingSpanStart(it) >= 0
                 } ?: false
                 handleMultiVersionEdit(s?.toString() ?: "", editStart, editRemoved, editAdded, composing)
+                // 文本被编辑/清空后，「✅ 完成」不再成立，立刻收掉
+                clearDoneStatusIfStale(edited = true)
             }
         })
         btnDice = findViewById(R.id.btnDice)
@@ -2499,9 +2505,27 @@ class MainActivity : AppCompatActivity() {
         @Volatile var diagLastTakeId: String? = null
     }
 
+    /** 生成完成提示：显示绿色对号，但只当“刚刚生成完”短暂有效 */
+    private fun showDoneStatus() {
+        doneStatusAt = android.os.SystemClock.uptimeMillis()
+        tvStatus.text = getString(R.string.st_done)
+        mainHandler.postDelayed({
+            clearDoneStatusIfStale()
+        }, 6000L)
+    }
+
+    /** 文本框为空、被编辑过、离开太久或已不在生成完成时刻 → 收掉「✅ 完成」 */
+    private fun clearDoneStatusIfStale(edited: Boolean = false) {
+        if (!::tvStatus.isInitialized || busy) return
+        if (tvStatus.text != getString(R.string.st_done)) return
+        val empty = !::etText.isInitialized || etText.text.isNullOrEmpty()
+        val old = android.os.SystemClock.uptimeMillis() - doneStatusAt > 6000L
+        if (edited || empty || old) tvStatus.text = ""
+    }
+
     private fun onTakeReady(take: Take) {
         finishBusy()
-        tvStatus.text = getString(R.string.st_done)
+        showDoneStatus()
         // 骰子：**生成完毕后才**写上实际用的种子（只在该 厂商+模型 支持 seed 时；别的引擎不写，免得误导）
         if (TtsModels.supports(store.providerId, store.lastModel, "seed")) {
             etSeed.setText(take.seed.toString())
