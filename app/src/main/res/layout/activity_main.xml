@@ -203,7 +203,8 @@
                     android:importantForAutofill="no"
                     android:inputType="textMultiLine"
                     android:minLines="9"
-                    android:scrollbars="none" />
+                    android:scrollbars="vertical"
+                    android:fadeScrollbars="true" />
 
                 <!-- 「译」「润」已下移：与「情绪 / 风格指令」标签同一水平线（见下方操作行） -->
 
@@ -308,6 +309,68 @@
             android:id="@+id/paramAnchor"
             android:layout_width="match_parent"
             android:layout_height="0dp" />
+
+        <!-- 固定按钮区：文本框卡片下方、本地记录上方（随页面固定在此位置；文本框限高不把生成挤出屏幕） -->
+        <LinearLayout
+            android:id="@+id/actionDock"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical">
+
+            <!-- 智能填参：给 LLM 一条请求 → 自动选厂商 + 写风格指令 + 生成纠错表 -->
+            <TextView
+                android:id="@+id/btnSmartFill"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_btn"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:padding="11dp"
+                android:text="@string/btn_smartfill"
+                android:textColor="@color/dim"
+                android:textSize="13.5sp" />
+
+            <!-- 生成 -->
+            <TextView
+                android:id="@+id/btnGenerate"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_btn_primary"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:padding="15dp"
+                android:text="@string/btn_generate"
+                android:textColor="#FFFFFF"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnCancel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_btn"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:padding="11dp"
+                android:text="@string/common_cancel"
+                android:textColor="@color/dim"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/tvStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textColor="@color/dim"
+                android:textSize="13sp" />
+        </LinearLayout>
 
         <!-- 结果 -->
         <LinearLayout
@@ -431,79 +494,11 @@
             android:layout_marginTop="16dp"
             android:layout_marginBottom="20dp"
             android:gravity="center"
-            android:text="v1.10.16 · deepseek-v4.1-flash∠( ᐛ 」∠)_"
+            android:text="v1.10.17 · deepseek-v4.1-flash∠( ᐛ 」∠)_"
             android:textColor="@color/hint"
             android:textSize="11sp" />
         </LinearLayout>
     </ScrollView>
-
-    <!-- 悬浮按钮层：位于两张卡片之上（高一层），固定位置不随滚动 -->
-        <LinearLayout
-            android:id="@+id/actionDock"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_gravity="top"
-            android:layout_marginStart="14dp"
-            android:layout_marginEnd="14dp"
-            android:clipChildren="false"
-            android:orientation="vertical"
-            android:visibility="invisible">
-
-            <!-- 智能填参：给 LLM 一条请求 → 自动选厂商 + 写风格指令 + 生成纠错表 -->
-            <TextView
-                android:id="@+id/btnSmartFill"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:background="@drawable/bg_btn"
-                android:clickable="true"
-                android:elevation="6dp"
-                android:focusable="true"
-                android:gravity="center"
-                android:padding="11dp"
-                android:text="@string/btn_smartfill"
-                android:textColor="@color/dim"
-                android:textSize="13.5sp" />
-
-            <!-- 生成 -->
-            <TextView
-                android:id="@+id/btnGenerate"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/bg_btn_primary"
-                android:clickable="true"
-                android:elevation="10dp"
-                android:focusable="true"
-                android:gravity="center"
-                android:padding="15dp"
-                android:text="@string/btn_generate"
-                android:textColor="#FFFFFF"
-                android:textSize="17sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/btnCancel"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/bg_btn"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:padding="11dp"
-                android:text="@string/common_cancel"
-                android:textColor="@color/dim"
-                android:textSize="14sp"
-                android:visibility="gone" />
-
-            <TextView
-                android:id="@+id/tvStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:textColor="@color/dim"
-                android:textSize="13sp" />
-        </LinearLayout>
 
     <!-- 参数卡片悬浮层：覆盖全屏，点击卡片外收起；卡片底色固定白色 -->
     <FrameLayout

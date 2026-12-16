@@ -324,35 +324,34 @@ class MainActivity : AppCompatActivity() {
         runCatching {
             val mainRoot = findViewById<View>(R.id.mainRoot)
             val scrollRoot = findViewById<View>(R.id.svRoot)
-            val dockV = findViewById<View>(R.id.actionDock)
-            val cardTop = findViewById<View>(R.id.cardTop)
             val overlayV = findViewById<View>(R.id.paramOverlay)
+            val etTextV = findViewById<View>(R.id.etText)
+            val genV = findViewById<View>(R.id.btnGenerate)
             var insetsReady = false
             var bottomInset = 0
-            var dockPlaced = false
-            // 悬浮按钮固定在初始位置（文本卡片下方 12dp）；滚动时只有两张卡片一起移动，按钮始终停在原处
-            fun placeDock() {
-                if (dockPlaced || !insetsReady) return
+            var maxHeightSet = false
+            // 文本框最大高度：内容再长，也只长到「生成按钮底边仍在屏幕内（离底部 12dp）」为止；超出后框内滚动
+            fun applyTextMaxHeight() {
+                if (!insetsReady || maxHeightSet) return
                 val rootH = mainRoot.height
-                if (rootH <= 0 || cardTop.height <= 0 || dockV.height <= 0) {
-                    mainRoot.post { placeDock() }
+                if (rootH <= 0 || etTextV.height <= 0 || genV.height <= 0) {
+                    mainRoot.post { applyTextMaxHeight() }
                     return
                 }
-                val cLoc = IntArray(2)
-                cardTop.getLocationInWindow(cLoc)
                 val rLoc = IntArray(2)
                 mainRoot.getLocationInWindow(rLoc)
-                val cardBottom = cLoc[1] + cardTop.height - rLoc[1]
-                val minTop = dp(80)
-                val maxTop = (rootH - bottomInset - dockV.height - dp(12)).coerceAtLeast(minTop)
-                val top = (cardBottom + dp(12)).coerceIn(minTop, maxTop)
-                val lp = dockV.layoutParams as android.widget.FrameLayout.LayoutParams
-                lp.gravity = Gravity.TOP
-                lp.topMargin = top
-                dockV.layoutParams = lp
-                dockV.translationY = 0f
-                if (dockV.visibility != View.VISIBLE) dockV.visibility = View.VISIBLE
-                dockPlaced = true
+                val eLoc = IntArray(2)
+                etTextV.getLocationInWindow(eLoc)
+                val gLoc = IntArray(2)
+                genV.getLocationInWindow(gLoc)
+                val scrollY = scrollRoot.scrollY
+                val etTop = eLoc[1] - rLoc[1] + scrollY
+                val etBottom = etTop + etTextV.height
+                val genBottom = gLoc[1] - rLoc[1] + genV.height + scrollY
+                val below = genBottom - etBottom
+                val avail = rootH - bottomInset - dp(12) - etTop - below
+                (etTextV as? android.widget.TextView)?.maxHeight = avail.coerceAtLeast(dp(80))
+                maxHeightSet = true
             }
             androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainRoot) { _, insets ->
                 val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
@@ -360,11 +359,11 @@ class MainActivity : AppCompatActivity() {
                 scrollRoot.setPadding(0, bars.top, 0, bars.bottom)
                 overlayV.setPadding(0, bars.top, 0, bars.bottom)
                 insetsReady = true
-                mainRoot.post { placeDock() }
+                mainRoot.post { applyTextMaxHeight() }
                 insets
             }
             androidx.core.view.ViewCompat.requestApplyInsets(mainRoot)
-            mainRoot.post { placeDock() }
+            mainRoot.post { applyTextMaxHeight() }
         }
         // 卡片顶距只由卡片自己的 paddingTop 决定（把"卡片里第一个元素"的上边距清零，避免两者叠加）
         LayoutFix.flattenCardFirstTop(window.decorView, dp(8))
@@ -1038,16 +1037,9 @@ class MainActivity : AppCompatActivity() {
                     }
                     MotionEvent.ACTION_UP -> {
                         if (outsideTouchDragging) {
+                            // 用户 2026-12-16：拖动后松手就收回，不再按 25% 距离回弹
                             val tx = cardParams.translationX
-                            val w = cardParams.width.coerceAtLeast(1)
-                            if (Math.abs(tx) >= w * 0.25f) {
-                                hideParamsCardTo(if (tx < 0) -1 else 1)
-                            } else {
-                                cardParams.animate().translationX(0f).alpha(1f)
-                                    .setDuration(160)
-                                    .setInterpolator(DecelerateInterpolator())
-                                    .start()
-                            }
+                            hideParamsCardTo(if (tx < 0) -1 else 1)
                         } else {
                             hideParamsCard()
                         }
