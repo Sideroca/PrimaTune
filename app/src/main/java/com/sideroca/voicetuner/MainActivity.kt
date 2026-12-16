@@ -2514,9 +2514,13 @@ class MainActivity : AppCompatActivity() {
         val model = TtsProviders.modelIdOf(etModel.text.toString().trim()).ifEmpty { "cosyvoice-v3.5-plus" }
         store.lastModel = model
         modelTouched = false
-        // 当前模型不吃风格指令时，绝不能把指令字段传给 TTS（避免被当成正文/参数朗读）
-        val instr = if (TtsModels.supports(store.providerId, model, "instruction"))
-            etInstr.text.toString().trim().take(128) else ""
+        // 当前模型不吃风格指令时，绝不能把指令字段传给 TTS；若有残留内容要明确提示用户，不能静默丢弃
+        val rawInstr = etInstr.text.toString().trim()
+        val instrOk = TtsModels.supports(store.providerId, model, "instruction")
+        if (!instrOk && rawInstr.isNotEmpty()) {
+            toast(getString(R.string.toast_instr_unsupported, model))
+        }
+        val instr = if (instrOk) rawInstr.take(128) else ""
         val hints = langSel.toList().ifEmpty { null }
 
         val req = SynthRequest(

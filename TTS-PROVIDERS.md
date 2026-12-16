@@ -94,14 +94,14 @@
 | 厂商 / 模型 | rate | pitch | vol | seed | instr | lang | hotfix | extra | ssml |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | OpenAI `gpt-4o-mini-tts` | ✅ | — | — | — | ✅ | — | — | ✅ | — |
-| Groq `orpheus-v1-english` | — | — | — | — | ✅ | — | — | ✅ | — |
+| Groq `orpheus-v1-english` | — | — | — | — | — | — | — | ✅ | — |
 | Groq `orpheus-arabic-saudi` | — | — | — | — | — | — | — | ✅ | — |
 | Step `stepaudio-2.5-tts` | ✅ | — | ✅ | — | ✅ | ✅ | — | ✅ | — |
 | Step `step-tts-mini` | ✅ | — | ✅ | — | ✅ | ✅ | — | ✅ | — |
 | xAI `grok-tts` | — | — | — | — | — | ✅* | — | ✅ | — |
-| ElevenLabs `eleven_v3` | — | — | — | ✅ | ✅ | — | — | ✅ | — |
-| ElevenLabs `eleven_v4` | ✅ | — | — | ✅ | ✅ | — | — | ✅ | — |
-| ElevenLabs `eleven_v4_turbo` | ✅ | — | — | ✅ | ✅ | — | — | ✅ | — |
+| ElevenLabs `eleven_v3` | — | — | — | ✅ | — | — | — | ✅ | — |
+| ElevenLabs `eleven_v4` | ✅ | — | — | ✅ | — | — | — | ✅ | — |
+| ElevenLabs `eleven_v4_turbo` | ✅ | — | — | ✅ | — | — | — | ✅ | — |
 | MiniMax `speech-2.8-hd` | ✅ | ✅ | ✅ | — | ✅ | — | — | ✅ | — |
 | MiniMax `speech-2.8-turbo` | ✅ | ✅ | ✅ | — | ✅ | — | — | ✅ | — |
 | MiniMax `speech-2.6-hd` | ✅ | ✅ | ✅ | — | ✅ | — | — | ✅ | — |
@@ -110,10 +110,10 @@
 | Fish `s2.1-pro` | ✅ | — | ✅ | ✅ | ✅ | — | — | ✅ | — |
 | Fish `s2-pro` | ✅ | — | ✅ | ✅ | ✅ | — | — | ✅ | — |
 | Fish `s1` | ✅ | — | ✅ | ✅ | ✅ | — | — | ✅ | — |
-| Gemini `gemini-3.8-flash-tts` | — | — | — | — | ✅ | — | — | ✅ | — |
-| Gemini `gemini-3.8-flash-lite-tts` | — | — | — | — | ✅ | — | — | ✅ | — |
-| Gemini `gemini-2.5-pro-preview-tts` | — | — | — | — | ✅ | — | — | ✅ | — |
-| Gemini `gemini-2.5-flash-preview-tts` | — | — | — | — | ✅ | — | — | ✅ | — |
+| Gemini `gemini-3.8-flash-tts` | — | — | — | — | — | — | — | ✅ | — |
+| Gemini `gemini-3.8-flash-lite-tts` | — | — | — | — | — | — | — | ✅ | — |
+| Gemini `gemini-2.5-pro-preview-tts` | — | — | — | — | — | — | — | ✅ | — |
+| Gemini `gemini-2.5-flash-preview-tts` | — | — | — | — | — | — | — | ✅ | — |
 | MiMo `mimo-v2.5-tts` | — | — | — | — | ✅ | — | — | ✅ | — |
 | MiMo `mimo-v2.5-tts-voiceclone` | — | — | — | — | ✅ | — | — | ✅ | — |
 | MiMo `mimo-v2.5-tts-voicedesign` | — | — | — | — | ✅ | — | — | ✅ | — |
@@ -146,6 +146,32 @@
 | MiMo 小米 | ✅ | 正文任意位置方括号音频标签，如 `[低声耳语]`、`[放声大笑]`、`[叹气]`、`[停顿]`、`[咳嗽]` |
 | IndexTTS / 系统 TTS | — | 不支持正文标签 |
 | 自定义渠道 | ? | 未知，默认不加标签 |
+
+---
+
+### 2.4 `instruction` 各厂商发送通道（流程对照）
+
+> 2026-12-16 整理。规则：**只有当前 (厂商, 模型) 真的支持指令通道时才发送**；不支持时生成页会弹出提示并忽略指令框残留内容，绝不拼接进正文。
+
+| 厂商 / 模型 | 指令通道 | 是否会进入正文 text |
+|---|---|---|
+| 百炼 ws（CosyVoice / Qwen-Audio） | `run-task.parameters.instruction` | 否 |
+| 百炼 http `qwen3-tts-instruct-*` | `input.instructions` + `optimize_instructions` | 否 |
+| 百炼普通 Qwen-TTS / Qwen3-TTS-Flash | 不支持 | 否（不发送） |
+| OpenAI `gpt-4o-mini-tts` | `instructions` 字段 | 否 |
+| StepFun `stepaudio-2.5-tts` / `step-tts-mini` | `instruction` 字段（≤200 字） | 否 |
+| MiniMax | 从指令中识别官方 `emotion` 关键词，写入 `voice_setting.emotion` | 否 |
+| Fish Audio S2 / S2.1 | 没有独立字段：清理括号后拼成 `[提示] 正文` 放在 `text` 开头（官方 cue 语法） | **是（仅 cue 语法）** |
+| Fish Audio S1 | 映射到官方固定情绪标签 `(happy)` 等；识别不到就不加 | 仅固定标签 |
+| MiMo 小米 | `messages[user].content = instruction`，待合成文本在 `messages[assistant]` | 否 |
+| Groq Orpheus 英文 | 无独立字段；用正文 vocal directions（`[cheerful]` 等标签） | 正文标签 |
+| ElevenLabs v3 / v4 | 无独立字段；用正文 audio tags（`[...]`） | 正文标签 |
+| Gemini TTS | 无独立指令字段；用正文 inline tags | 正文标签 |
+| xAI / IndexTTS / 系统 TTS / 自定义渠道 | 不支持（不发送） | 否 |
+
+> 说明：Groq 英文 / ElevenLabs / Gemini 在 `TtsCaps` 中不再放行 `instruction`（客户端本来也没有把 `etInstr` 发出去）；它们的风格由「智能填参 B —— 正文标签」负责，避免 UI 显示“支持”但实际不生效。
+>
+> 智能填参流程：先把当前厂商、模型、支持参数列表、**正文标签语法**、音色名、角色提示词写进请求；模型不支持风格指令时跳过 A 请求并在状态栏写明「已跳过」，不支持正文标签时跳过 B 请求；生成时若指令框仍有残留且当前模型不支持，会弹 toast 提示并忽略，不静默丢弃。
 
 ---
 

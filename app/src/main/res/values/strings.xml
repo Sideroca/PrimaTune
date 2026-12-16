@@ -51,6 +51,7 @@
     <string name="toast_too_long">文本过长（%1$d 字），请分段合成</string>
     <string name="toast_long">文本较长（%1$d 字），若失败请分段合成</string>
     <string name="toast_need_voice">请选择音色或输入自定义音色 ID</string>
+    <string name="toast_instr_unsupported">当前模型 %1$s 不支持情绪/风格指令，本次生成已忽略指令框内容</string>
     <string name="voice_provider_mismatch">这个音色属于「%1$s」，当前 TTS 厂商是「%2$s」。请先切换厂商，或换一个当前厂商的音色。</string>
     <string name="st_connecting">连接中…</string>
     <string name="st_connected">已连接…</string>

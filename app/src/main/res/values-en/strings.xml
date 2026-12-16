@@ -51,6 +51,7 @@
     <string name="toast_too_long">Text too long (%1$d chars), please split it</string>
     <string name="toast_long">Text is long (%1$d chars); split it if it fails</string>
     <string name="toast_need_voice">Please select a voice or enter a custom voice ID</string>
+    <string name="toast_instr_unsupported">Model %1$s does not support style instructions; the instruction field was ignored.</string>
     <string name="voice_provider_mismatch">This voice belongs to %1$s, but the current TTS provider is %2$s. Switch the provider or choose a voice for the current provider.</string>
     <string name="st_connecting">Connecting…</string>
     <string name="st_connected">Connected…</string>

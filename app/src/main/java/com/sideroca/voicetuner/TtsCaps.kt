@@ -50,9 +50,9 @@ object TtsCaps {
         "openai/gpt-4o-mini-tts" to p(INSTR, RATE, EXTRA),
 
         // ElevenLabs（v3 无 speed）
-        "elevenlabs/eleven_v3" to p(INSTR, SEED, EXTRA),
-        "elevenlabs/eleven_v4" to p(INSTR, RATE, SEED, EXTRA),
-        "elevenlabs/eleven_v4_turbo" to p(INSTR, RATE, SEED, EXTRA),
+        "elevenlabs/eleven_v3" to p(SEED, EXTRA),
+        "elevenlabs/eleven_v4" to p(RATE, SEED, EXTRA),
+        "elevenlabs/eleven_v4_turbo" to p(RATE, SEED, EXTRA),
 
         // MiniMax
         "minimax/speech-2.8-hd" to p(RATE, VOL, PITCH, INSTR, EXTRA),
@@ -68,14 +68,14 @@ object TtsCaps {
         "fish/s1" to p(RATE, VOL, INSTR, EXTRA, SEED),
 
         // Groq（只有 orpheus 两个；只有 english 支持 vocal directions）
-        "groq/canopylabs/orpheus-v1-english" to p(INSTR, EXTRA),
+        "groq/canopylabs/orpheus-v1-english" to p(EXTRA),
         "groq/canopylabs/orpheus-arabic-saudi" to p(EXTRA),
 
         // Gemini（prompt/style + inline tags）—— 2026-10-15 按官方模型页更新在售型号
-        "gemini/gemini-3.8-flash-tts" to p(INSTR, EXTRA),
-        "gemini/gemini-3.8-flash-lite-tts" to p(INSTR, EXTRA),
-        "gemini/gemini-2.5-flash-preview-tts" to p(INSTR, EXTRA),
-        "gemini/gemini-2.5-pro-preview-tts" to p(INSTR, EXTRA),
+        "gemini/gemini-3.8-flash-tts" to p(EXTRA),
+        "gemini/gemini-3.8-flash-lite-tts" to p(EXTRA),
+        "gemini/gemini-2.5-flash-preview-tts" to p(EXTRA),
+        "gemini/gemini-2.5-pro-preview-tts" to p(EXTRA),
 
         // xAI：POST /v1/tts 只有 text / voice_id / language / codec / sample_rate / bit_rate
         //      → 没有风格指令、没有数值语速。language 对应我们的「语言提示」。
@@ -117,7 +117,7 @@ object TtsCaps {
         "elevenlabs" to p(RATE, SEED, EXTRA),
         "minimax" to p(RATE, VOL, PITCH, INSTR, EXTRA),
         "fish" to p(RATE, VOL, INSTR, EXTRA, SEED),
-        "gemini" to p(INSTR, EXTRA),
+        "gemini" to p(EXTRA),
         "xai" to p(LANG, EXTRA),
         "step" to p(INSTR, VOL, RATE, LANG, EXTRA),
         "mimo" to p(INSTR, EXTRA),

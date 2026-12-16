@@ -51,6 +51,7 @@
     <string name="toast_too_long">텍스트가 너무 깁니다 (%1$d자). 나눠서 합성하세요</string>
     <string name="toast_long">텍스트가 깁니다 (%1$d자). 실패하면 나눠서 합성하세요</string>
     <string name="toast_need_voice">음색을 선택하거나 사용자 지정 음색 ID를 입력하세요</string>
+    <string name="toast_instr_unsupported">현재 모델 %1$s 은(는) 감정/스타일 지시를 지원하지 않아 지시 입력란 내용을 무시했습니다.</string>
     <string name="voice_provider_mismatch">이 음색은 %1$s에 속하지만 현재 TTS 공급자는 %2$s입니다. 공급자를 바꾸거나 현재 공급자의 음색을 선택하세요.</string>
     <string name="st_connecting">연결 중…</string>
     <string name="st_connected">연결됨…</string>

@@ -51,6 +51,7 @@
     <string name="toast_too_long">テキストが長すぎます（%1$d 字）。分割してください</string>
     <string name="toast_long">テキストが長めです（%1$d 字）。失敗する場合は分割してください</string>
     <string name="toast_need_voice">音色を選択するか、カスタム音色IDを入力してください</string>
+    <string name="toast_instr_unsupported">現在のモデル %1$s は感情/スタイル指示に対応していないため、指示欄の内容を無視しました。</string>
     <string name="voice_provider_mismatch">この音色は「%1$s」のものです。現在の TTS プロバイダーは「%2$s」です。プロバイダーを切り替えるか、現在のプロバイダーの音色を選んでください。</string>
     <string name="st_connecting">接続中…</string>
     <string name="st_connected">接続済み…</string>
