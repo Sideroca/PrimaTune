@@ -106,11 +106,35 @@ object ExtraTts {
         val sp = rate.coerceIn(0.5, 2.0)
         val vol = (volume.coerceIn(0, 100) / 100.0) * 40.0 - 20.0
         // Fish 没有独立的"指令"字段：把自然语言提示写成括号提示拼到文本最前面
-        //   S2 / S2.1 → [方括号]（可自由自然语言）；S1（老模型）→ (圆括号) 且只认固定标签
-        val cue = instruction?.trim().orEmpty()
+        //   S2 / S2.1 → [方括号]（可自由自然语言）；S1（老模型）→ (圆括号) 且只认固定情绪标签
+        // ⚠️ 指令里不能夹带 [ ] / ( ) / 《》 等嵌套括号（例如用户写了「如[serious]」），
+        //    否则 Fish 的标签解析会把括号提前截断，把指令当正文朗读。这里先清理成纯文本。
+        val cue0 = instruction?.trim().orEmpty()
+        val cue = cue0
+            .replace(Regex("[\\[\\]()（）《》〈〉<>]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(120)
+        val isS1 = model.trim().lowercase().startsWith("s1")
         val bodyText = if (cue.isEmpty()) text else {
-            val b = if (model.trim().lowercase().startsWith("s1")) "(" + cue + ")" else "[" + cue + "]"
-            b + " " + text
+            if (isS1) {
+                // S1 只认固定标签；把中文指令粗略映射到官方固定情绪名，识别不到就不加提示
+                val t = cue.lowercase()
+                val tag = when {
+                    listOf("开心", "高兴", "愉快", "欢快", "笑意", "happy", "cheerful").any { t.contains(it) } -> "happy"
+                    listOf("悲伤", "难过", "低落", "忧郁", "sad").any { t.contains(it) } -> "sad"
+                    listOf("愤怒", "生气", "angry").any { t.contains(it) } -> "angry"
+                    listOf("兴奋", "激动", "热情", "excited").any { t.contains(it) } -> "excited"
+                    listOf("惊讶", "惊喜", "surprised").any { t.contains(it) } -> "surprised"
+                    listOf("害怕", "恐惧", "scared", "fearful").any { t.contains(it) } -> "scared"
+                    listOf("厌恶", "disgusted").any { t.contains(it) } -> "disgusted"
+                    listOf("平静", "冷静", "沉稳", "理性", "从容", "calm", "serious").any { t.contains(it) } -> "calm"
+                    else -> null
+                }
+                if (tag == null) text else "($tag) $text"
+            } else {
+                "[$cue] $text"
+            }
         }
         val body = JSONObject().apply {
             put("text", bodyText)

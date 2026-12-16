@@ -2511,10 +2511,12 @@ class MainActivity : AppCompatActivity() {
         // 骰子栏**不在生成前写**（否则数字会"飞快"提前跳出来）；等**生成完成**后再回填实际种子 —— 见 onTakeReady()
 
         val fmt = fmtList[spFormat.selectedItemPosition.coerceIn(0, fmtList.size - 1)]
-        val instr = etInstr.text.toString().trim().take(128)
         val model = TtsProviders.modelIdOf(etModel.text.toString().trim()).ifEmpty { "cosyvoice-v3.5-plus" }
         store.lastModel = model
         modelTouched = false
+        // 当前模型不吃风格指令时，绝不能把指令字段传给 TTS（避免被当成正文/参数朗读）
+        val instr = if (TtsModels.supports(store.providerId, model, "instruction"))
+            etInstr.text.toString().trim().take(128) else ""
         val hints = langSel.toList().ifEmpty { null }
 
         val req = SynthRequest(
