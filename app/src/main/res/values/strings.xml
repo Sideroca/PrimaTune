@@ -513,4 +513,5 @@
     <string name="fav_stale_msg">这些收藏对应的记录已不在本地。只移除收藏标记，不动现有记录。若还有可恢复记录，建议先恢复再清理。</string>
     <string name="fav_stale_ok">清理</string>
     <string name="fav_stale_done">已清理 %1$d 个失效收藏</string>
+    <string name="toast_ai_stale">文本在等待期间已修改，本次结果未覆盖当前输入</string>
 </resources>

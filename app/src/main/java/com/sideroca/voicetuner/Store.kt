@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.util.UUID
 
@@ -105,6 +106,18 @@ class Store(context: Context) {
     /** 每个音色的自定义试听模板（本地音频；未设置则用 TTS 现场合成） */
     private val previewDir = File(context.filesDir, "voice_previews").apply { mkdirs() }
 
+    private fun getSecret(key: String): String =
+        SecureStore.decrypt(prefs.getString(key, "") ?: "")
+
+    private fun setSecret(key: String, value: String) {
+        prefs.edit().putString(key, SecureStore.encrypt(value)).apply()
+    }
+
+    /** 通知权限是否已经请求过（避免每次冷启动都弹） */
+    var notiAsked: Boolean
+        get() = prefs.getBoolean("notiAsked", false)
+        set(v) { prefs.edit().putBoolean("notiAsked", v).apply() }
+
     // ---- AI 闹钟 ----
     /** 闹钟配置（JSON；单闹钟 MVP） */
     var alarmJson: String
@@ -120,8 +133,8 @@ class Store(context: Context) {
 
 
     var apiKey: String
-        get() = prefs.getString("apiKey", "") ?: ""
-        set(v) { prefs.edit().putString("apiKey", v).apply() }
+        get() = getSecret("apiKey")
+        set(v) { setSecret("apiKey", v) }
 
     var workspace: String
         get() = prefs.getString("workspace", "ws-9y8n1gp7w6pg23tv") ?: "ws-9y8n1gp7w6pg23tv"
@@ -177,11 +190,11 @@ class Store(context: Context) {
         set(v) { prefs.edit().putString("providerId", v).apply() }
 
     /** 每个厂商各自的 API Key（按 id 分开存，互不覆盖） */
-    fun providerKey(id: String): String = prefs.getString("key_" + id, "") ?: ""
+    fun providerKey(id: String): String = getSecret("key_$id")
 
     /** 该厂商"用过/填过的密钥"历史（最近在前，最多留 12 个） */
     fun providerKeyHistory(id: String): List<String> =
-        (prefs.getString("keys_" + id, "") ?: "").split('\n').filter { it.isNotBlank() }
+        getSecret("keys_$id").split('\n').filter { it.isNotBlank() }
 
     fun addProviderKeyToHistory(id: String, key: String) {
         val k = key.trim()
@@ -190,11 +203,11 @@ class Store(context: Context) {
         list.remove(k)
         list.add(0, k)
         while (list.size > 12) list.removeAt(list.size - 1)
-        prefs.edit().putString("keys_" + id, list.joinToString("\n")).apply()
+        setSecret("keys_$id", list.joinToString("\n"))
     }
 
     fun setProviderKey(id: String, value: String) {
-        prefs.edit().putString("key_" + id, value).apply()
+        setSecret("key_$id", value)
     }
 
     /** 某厂商的 Base URL（默认用目录里的；「自定义渠道」由用户填） */
@@ -362,8 +375,8 @@ class Store(context: Context) {
         set(v) { prefs.edit().putString("llmBaseUrl", v.trim()).apply() }
 
     var llmKey: String
-        get() = prefs.getString("llmKey", "") ?: ""
-        set(v) { prefs.edit().putString("llmKey", v).apply() }
+        get() = getSecret("llmKey")
+        set(v) { setSecret("llmKey", v) }
 
     var llmModel: String
         get() = prefs.getString("llmModel", "deepseek-chat") ?: "deepseek-chat"
@@ -532,15 +545,18 @@ class Store(context: Context) {
         }
     }
 
-    /** 原子写：先写 .tmp → 旧文件备份为 .bak → 再替换；避免写一半被杀导致文件截断 */
+    /** 原子写：唯一 .tmp → fsync → 旧文件备份为 .bak → rename 替换；失败不回退非原子写 */
     private fun writeAtomic(file: File, text: String) {
+        val tmp = File(file.parentFile, file.name + "." + UUID.randomUUID() + ".tmp")
         try {
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(text)
+            file.parentFile?.mkdirs()
+            FileOutputStream(tmp).use { out ->
+                out.write(text.toByteArray(Charsets.UTF_8))
+                out.flush()
+                runCatching { out.fd.sync() }
+            }
             if (file.exists()) {
                 try {
-                    // 2026-10-17：多留一代 —— 先把现有 .bak 挪成 .bak2，再写新的 .bak。
-                    // 用户丢过 9 条记录，只留一代 .bak 时，"最近一次写入"就把证据覆盖掉了。
                     val bak = File(file.parentFile, file.name + ".bak")
                     val bak2 = File(file.parentFile, file.name + ".bak2")
                     if (bak.exists()) runCatching { bak.copyTo(bak2, overwrite = true) }
@@ -549,12 +565,9 @@ class Store(context: Context) {
                     // 备份失败不影响主流程
                 }
             }
-            if (!tmp.renameTo(file)) {
-                file.writeText(text)
-                tmp.delete()
-            }
+            if (!tmp.renameTo(file)) tmp.delete()
         } catch (e: Exception) {
-            // ignore
+            runCatching { tmp.delete() }
         }
     }
 
@@ -578,18 +591,25 @@ class Store(context: Context) {
         return null
     }
 
-    fun loadTakes(): MutableList<Take> {
-        val list = mutableListOf<Take>()
-        val raw = readTextResilient(indexFile) ?: return list
-        try {
-            val arr = JSONArray(raw)
-            for (i in 0 until arr.length()) {
-                list.add(Take.fromJson(arr.getJSONObject(i)))
+    fun loadTakes(): MutableList<Take> = synchronized(takesLock) {
+        // 主索引解析失败时依次尝试 .bak / .bak2；全部不可用才返回空
+        val candidates = listOf(
+            indexFile,
+            File(indexFile.parentFile, indexFile.name + ".bak"),
+            File(indexFile.parentFile, indexFile.name + ".bak2")
+        )
+        for (f in candidates) {
+            if (!f.exists()) continue
+            try {
+                val arr = JSONArray(f.readText())
+                val list = mutableListOf<Take>()
+                for (i in 0 until arr.length()) list.add(Take.fromJson(arr.getJSONObject(i)))
+                return list
+            } catch (_: Exception) {
+                // try next backup
             }
-        } catch (e: Exception) {
-            // 解析失败：保留现场（.tmp/.bak 可人工恢复），不在此覆盖
         }
-        return list
+        mutableListOf()
     }
 
     /**
@@ -606,8 +626,6 @@ class Store(context: Context) {
             saveTakes(list)
         }
     }
-
-    private val takesLock = Any()
 
     /** 可恢复的条数（= .bak 里多的 + 音频孤儿）；用于在记录页提示 */
     fun countRecoverable(): Int = runCatching {
@@ -683,13 +701,20 @@ class Store(context: Context) {
     }
 
     fun saveTakes(takes: List<Take>) {
-        try {
-            val arr = JSONArray()
-            takes.forEach { arr.put(it.toJson()) }
-            writeAtomic(indexFile, arr.toString())
-        } catch (e: Exception) {
-            // ignore
+        synchronized(takesLock) {
+            try {
+                val arr = JSONArray()
+                takes.forEach { arr.put(it.toJson()) }
+                writeAtomic(indexFile, arr.toString())
+            } catch (e: Exception) {
+                // ignore
+            }
         }
+    }
+
+    companion object {
+        /** 跨 Store 实例 / 跨 Activity / 后台线程共享同一把索引锁 */
+        private val takesLock = Any()
     }
 
     fun loadCustomVoices(): MutableList<CustomVoice> {
@@ -707,12 +732,14 @@ class Store(context: Context) {
     }
 
     fun saveCustomVoices(list: List<CustomVoice>) {
-        try {
-            val arr = JSONArray()
-            list.forEach { arr.put(it.toJson()) }
-            writeAtomic(voicesFile, arr.toString())
-        } catch (e: Exception) {
-            // ignore
+        synchronized(takesLock) {
+            try {
+                val arr = JSONArray()
+                list.forEach { arr.put(it.toJson()) }
+                writeAtomic(voicesFile, arr.toString())
+            } catch (e: Exception) {
+                // ignore
+            }
         }
     }
 }

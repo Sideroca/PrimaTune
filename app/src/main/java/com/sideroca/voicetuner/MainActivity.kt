@@ -164,6 +164,7 @@ class MainActivity : AppCompatActivity() {
     // 音色「试听」（长按删除卡片左侧按钮）：独立于记录播放器，避免动到记录行状态
     private var previewPlayer: MediaPlayer? = null
     private var previewCall: Cancellable? = null
+    private var generateCall: Cancellable? = null
     private var previewToken = 0
     private var previewFocusToken = 0
     private val progTick = object : Runnable {
@@ -393,6 +394,8 @@ class MainActivity : AppCompatActivity() {
         customVoices.addAll(store.loadCustomVoices())
         hiddenVoices.addAll(store.hiddenVoices)
         bindViews()
+        pendingSaveFile = savedInstanceState?.getString("pendingSaveFile")?.let { File(it) }
+        pendingVoiceTemplateId = savedInstanceState?.getString("pendingVoiceTemplateId")
         mark("bindViews 之后")
         setupVoicePicker()
         setupSliders()
@@ -409,7 +412,7 @@ class MainActivity : AppCompatActivity() {
             runCatching { AlarmScheduler.apply(this) }   // 已保存的闹钟：启动时补排（幂等）
             runCatching {                                // 闹钟：还没预生成好 → 补跑（前台，不受后台限制）
                 val ac = AlarmCfg.from(store.alarmJson)
-                if (ac.enabled && (store.alarmDir.listFiles()?.none { it.isFile && it.length() > 0 } ?: true)) {
+                if (ac.enabled && !AlarmService.cacheMatches(this)) {
                     androidx.core.content.ContextCompat.startForegroundService(
                         this, Intent(this, AlarmService::class.java).putExtra(AlarmService.EXTRA, "pregen")
                     )
@@ -425,8 +428,10 @@ class MainActivity : AppCompatActivity() {
         // Android 13+ 前台服务的通知需要这个权限（不给也不影响服务运行）
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
-            android.content.pm.PackageManager.PERMISSION_GRANTED
+            android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            !store.notiAsked
         ) {
+            store.notiAsked = true
             runCatching { requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 77) }
         }
         // ⚠️ 这里**不再调 applyLook()**：onResume 紧跟着就会调一次
@@ -999,19 +1004,7 @@ class MainActivity : AppCompatActivity() {
             b.setOnClickListener { openAddModelDialog() }
         }
         etApiKey = findViewById(R.id.etApiKey)
-        // 高级参数里的 API 密钥：改完即生效（与设置页共用同一个本机存档）
-        etApiKey.setText(store.apiKey)
-        etApiKey.addTextChangedListener(object : TextWatcher {
-            override fun afterTextChanged(s: Editable?) {
-                val v = s?.toString()?.trim() ?: ""
-                store.apiKey = v
-                // 百炼就是"主 Key"：与厂商栏那一份保持同步，避免两处不一致
-                if (store.providerId == "aliyun-bailian") store.setProviderKey("aliyun-bailian", v)
-            }
-
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-        })
+        // 隐藏的旧密钥框仅作展示，不再挂 TextWatcher 写回 store.apiKey（防止跨厂商 Key 污染 legacy 字段）
         etLangHints = findViewById(R.id.etLangHints)
         etHotfix = findViewById(R.id.etHotfix)
         etExtra = findViewById(R.id.etExtra)
@@ -1262,6 +1255,10 @@ class MainActivity : AppCompatActivity() {
                 ui {
                     btnTranslate.isEnabled = true
                     if (out != null) {
+                        if (etText.text.toString().trim() != text) {
+                            tvStatus.text = getString(R.string.toast_ai_stale)
+                            return@ui
+                        }
                         s?.let { store.trLastSource = it }
                         transVersions.clear()
                         etText.setText(out)
@@ -1278,6 +1275,10 @@ class MainActivity : AppCompatActivity() {
                     if (map == null || map.isEmpty()) {
                         tvStatus.text = "❌ " + (err ?: getString(R.string.trans_failed)); toast(err ?: getString(R.string.trans_failed))
                     } else {
+                        if (etText.text.toString().trim() != text) {
+                            tvStatus.text = getString(R.string.toast_ai_stale)
+                            return@ui
+                        }
                         transVersions.clear()
                         transVersions.addAll(map.values)
                         etText.setText(transVersions.joinToString("\n"))
@@ -1437,6 +1438,11 @@ class MainActivity : AppCompatActivity() {
             ui {
                 btnTranslate.isEnabled = true
                 if (out != null) {
+                    if (etText.text.toString().trim() != text) {
+                        tvStatus.text = getString(R.string.toast_ai_stale)
+                        btnTranslate.isEnabled = true
+                        return@ui
+                    }
                     transVersions.clear()          // 整段替换 = 退出多译版模式
                     etText.setText(out)
                     tvStatus.text = if (translate) getString(R.string.llm_trans_done, store.trTarget) else getString(R.string.llm_polish_done)
@@ -1578,6 +1584,7 @@ class MainActivity : AppCompatActivity() {
                     when {
                         !hasTag -> getString(R.string.smartfill_tag_none)
                         stripped != orig -> getString(R.string.smartfill_tag_none)
+                        etText.text.toString().trim() != text -> getString(R.string.toast_ai_stale)
                         else -> { etText.setText(tagged); OK }
                     }
                 }
@@ -1992,7 +1999,8 @@ class MainActivity : AppCompatActivity() {
         btnGenerate.setOnClickListener { startGenerateAll() }
         btnCancel.setOnClickListener {
             if (busy) {
-                client.cancel()
+                generateCall?.cancel()
+                generateCall = null
                 finishBusy()
                 tvStatus.text = getString(R.string.st_cancelled)
             }
@@ -2557,8 +2565,8 @@ class MainActivity : AppCompatActivity() {
         val prov0 = TtsProviders.byId(store.providerId) ?: TtsProviders.all.first()
         // 用过的密钥进该厂商的历史下拉
         store.addProviderKeyToHistory(prov0.id, store.providerKey(prov0.id).ifBlank { if (prov0.id == "aliyun-bailian") store.apiKey else "" })
-        val synthCall = { cb: SynthCallback -> Synth.dispatch(this, store, req, extra, fmt.format, client, cb) }
-        synthCall(object : SynthCallback {
+        val synthCall = { cb: SynthCallback -> Synth.dispatch(this, store, req, extra, fmt.format, DashScopeClient(), cb) }
+        generateCall = synthCall(object : SynthCallback {
             override fun onConnected() {
                 ui { tvStatus.text = getString(R.string.st_connected) }
             }
@@ -2704,6 +2712,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun finishBusy() {
         busy = false
+        generateCall = null
         // 生成结束 = 进入播放阶段 → 不再动，直接"变灰 → 消失"
         ivVoiceInd.stopBusy()
         ivVoiceInd.playOut()
@@ -2878,7 +2887,7 @@ class MainActivity : AppCompatActivity() {
             format = "wav", sampleRate = 24000, bitRate = null, languageHints = null,
             hotFixJson = null, extraJson = null, ssml = false
         )
-        previewCall = Synth.dispatch(this, store, req, null, "wav", client, object : SynthCallback {
+        previewCall = Synth.dispatch(this, store, req, null, "wav", DashScopeClient(), object : SynthCallback {
             override fun onConnected() {}
             override fun onStarted() {}
             override fun onProgress(receivedBytes: Int) {}
@@ -3051,21 +3060,25 @@ class MainActivity : AppCompatActivity() {
             toast(getString(R.string.file_missing))
             return
         }
-        val out = shareableOf(take)
-        try {
-            val uri: Uri = FileProvider.getUriForFile(this, packageName + ".fileprovider", out)
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = mimeOf(out.name)
-                putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_TITLE, out.name)
-                // 关键：有些接收方/系统只认 ClipData 里的 uri（只给 EXTRA_STREAM 会"点了没反应"）
-                clipData = android.content.ClipData.newUri(contentResolver, "audio", uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        Thread {
+            val out = shareableOf(take)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                try {
+                    val uri: Uri = FileProvider.getUriForFile(this, packageName + ".fileprovider", out)
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = mimeOf(out.name)
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_TITLE, out.name)
+                        clipData = android.content.ClipData.newUri(contentResolver, "audio", uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(intent, getString(R.string.share_audio)))
+                } catch (e: Exception) {
+                    toast(getString(R.string.share_fail, e.message ?: ""))
+                }
             }
-            startActivity(Intent.createChooser(intent, getString(R.string.share_audio)))
-        } catch (e: Exception) {
-            toast(getString(R.string.share_fail, e.message ?: ""))
-        }
+        }.start()
     }
 
     /** 待下载的文件（用户选好名字/目录后再写入） */
@@ -3501,7 +3514,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton(getString(R.string.clear_ok)) { _, _ ->
                 stopPlayback()
                 val ids = target.map { it.id }.toSet()
-                target.forEach { store.deleteFile(it) }
+                Thread { target.forEach { store.deleteFile(it) } }.start()
                 takes.removeAll { it.id in ids }
                 // 按音色清空 → 保留当前筛选（让用户看到「该音色暂无记录」）；
                 // 全部清空 → 筛选本来就是空的，无需改。
@@ -4078,17 +4091,24 @@ class MainActivity : AppCompatActivity() {
         if (requestCode == REQ_SAVE && resultCode == RESULT_OK) {
             val uri = data?.data
             val f = pendingSaveFile
-            if (uri != null && f != null) {
-                try {
-                    contentResolver.openOutputStream(uri)?.use { out ->
-                        f.inputStream().use { input -> input.copyTo(out) }
-                    }
-                    toast(getString(R.string.saved_file, f.name))
-                } catch (e: Exception) {
-                    toast(getString(R.string.toast_save_fail, e.message ?: ""))
-                }
-            }
             pendingSaveFile = null
+            if (uri != null && f != null) {
+                Thread {
+                    val err: String? = try {
+                        contentResolver.openOutputStream(uri)?.use { out ->
+                            f.inputStream().use { input -> input.copyTo(out) }
+                        } ?: "无法写入"
+                        null
+                    } catch (e: Exception) {
+                        e.message ?: e.javaClass.simpleName
+                    }
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        if (err == null) toast(getString(R.string.saved_file, f.name))
+                        else toast(getString(R.string.toast_save_fail, err))
+                    }
+                }.start()
+            }
             return
         }
 
@@ -4519,7 +4539,9 @@ class MainActivity : AppCompatActivity() {
                     val sz = u32(head, p + 4)
                     if (id == "data") {
                         val actual = len - (p + 8)
-                        if (sz != actual) writeU32(raf, (p + 4).toLong(), actual)
+                        // 仅在 data 大小明显是流式占位（0 / 0xFFFFFFFF / 超出文件）时按文件尾修正；
+                        // 有 LIST/fact 等尾部块时保留原始 data 大小，避免把尾块算进音频
+                        if (sz == 0xFFFFFFFFL || sz == 0L || sz > actual) writeU32(raf, (p + 4).toLong(), actual)
                         break
                     }
                     if (sz > head.size.toLong()) break
@@ -4597,8 +4619,17 @@ class MainActivity : AppCompatActivity() {
         hideImeAndClearFocus()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingSaveFile?.let { outState.putString("pendingSaveFile", it.absolutePath) }
+        pendingVoiceTemplateId?.let { outState.putString("pendingVoiceTemplateId", it) }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
+        generateCall?.cancel()
+        generateCall = null
+        KeepAliveService.stop(this)
         stopPlayback()
         stopVoicePreview()
     }

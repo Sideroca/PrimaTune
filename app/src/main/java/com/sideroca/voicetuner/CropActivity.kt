@@ -11,6 +11,7 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -45,34 +46,56 @@ class CropActivity : AppCompatActivity() {
         Loc.apply(this)          // 界面语言（per-app locale）
         val slot = intent.getStringExtra(EXTRA_SLOT) ?: "main"
         val uriStr = intent.getStringExtra(EXTRA_URI).orEmpty()
-
         val style = intent.getStringExtra(EXTRA_STYLE).orEmpty()
         val srcPath = intent.getStringExtra(EXTRA_SRC).orEmpty()
-        val src: Bitmap? = try {
-            if (style.isNotEmpty()) {
-                IconStyles.compose(this, style, 1024)      // 素材 = 内置样式（合成一张大图来取景）
-            } else if (srcPath.isNotEmpty()) {
-                Wp.decode(srcPath, 3000)                   // 重裁 / 已拷入缓存：采样解码 + EXIF 摆正
-            } else if (uriStr.isNotEmpty()) {
-                val uri = Uri.parse(uriStr)
-                val tmp = File(cacheDir, "crop_src_${System.currentTimeMillis()}.img")
-                contentResolver.openInputStream(uri)?.use { ins ->
-                    tmp.outputStream().use { out -> ins.copyTo(out) }
-                }
-                val bmp = if (tmp.exists() && tmp.length() > 0) Wp.decode(tmp.absolutePath, 3000) else null
-                tmp.delete()
-                bmp
-            } else null
-        } catch (e: Exception) {
-            null
-        }
-        if (src == null) {
-            Toast.makeText(this, getString(R.string.toast_image_fail), Toast.LENGTH_SHORT).show()
-            setResult(Activity.RESULT_CANCELED)
-            finish()
-            return
-        }
 
+        // 先显示加载页；大图 3000px 解码 + EXIF 摆正放后台线程，避免主线程卡顿/ANR
+        val loading = FrameLayout(this).apply {
+            setBackgroundColor(0xFF101418.toInt())
+            addView(ProgressBar(this@CropActivity).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER
+                )
+            })
+        }
+        setContentView(loading)
+
+        Thread {
+            val src: Bitmap? = try {
+                if (style.isNotEmpty()) {
+                    IconStyles.compose(this, style, 1024)
+                } else if (srcPath.isNotEmpty()) {
+                    Wp.decode(srcPath, 3000)
+                } else if (uriStr.isNotEmpty()) {
+                    val uri = Uri.parse(uriStr)
+                    val tmp = File(cacheDir, "crop_src_${System.currentTimeMillis()}.img")
+                    contentResolver.openInputStream(uri)?.use { ins ->
+                        tmp.outputStream().use { out -> ins.copyTo(out) }
+                    }
+                    val bmp = if (tmp.exists() && tmp.length() > 0) Wp.decode(tmp.absolutePath, 3000) else null
+                    tmp.delete()
+                    bmp
+                } else null
+            } catch (e: Exception) {
+                null
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (src == null) {
+                    Toast.makeText(this, getString(R.string.toast_image_fail), Toast.LENGTH_SHORT).show()
+                    setResult(Activity.RESULT_CANCELED)
+                    finish()
+                    return@runOnUiThread
+                }
+                buildCropUi(slot, src)
+            }
+        }.start()
+    }
+
+    /** 解码完成后在 UI 线程搭建取景界面 */
+    private fun buildCropUi(slot: String, src: Bitmap) {
         val store = Store(this)
         val isIcon = slot == "icon"
         val isMain = slot == "main"
@@ -132,12 +155,6 @@ class CropActivity : AppCompatActivity() {
         val scrW = resources.displayMetrics.widthPixels
         val scrH = resources.displayMetrics.heightPixels
         bar.addView(mkBtn(if (isIcon) getString(R.string.crop_confirm_icon) else getString(R.string.crop_confirm_wall)) {
-            val out0 = crop.cropped()
-            if (out0 == null) {
-                setResult(Activity.RESULT_CANCELED)
-                finish()
-                return@mkBtn
-            }
             // 只在确认时落盘遮罩 / 浓度（取消不改用户原设置）
             if (!isIcon) {
                 if (isMain) {
@@ -151,8 +168,18 @@ class CropActivity : AppCompatActivity() {
             val n = crop.normalized()
             val name = intent.getStringExtra(EXTRA_NAME).orEmpty()
             val f = if (isIcon) File(filesDir, "icon_custom.png") else Wp.file(this, slot)
-            // 压缩 + 保存原图都放后台线程：原来在主线程做「全尺寸 PNG」→ 卡约 2 秒
+            // 裁剪 + 缩放 + 压缩 + 保存原图都放后台线程，避免主线程卡顿
             Thread {
+                val out0 = crop.cropped()
+                if (out0 == null) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            setResult(Activity.RESULT_CANCELED)
+                            finish()
+                        }
+                    }
+                    return@Thread
+                }
                 try {
                     val out = if (isIcon) Bitmap.createScaledBitmap(out0, 512, 512, true)
                               else Bitmap.createScaledBitmap(out0, scrW, scrH, true)   // 壁纸按屏幕分辨率
@@ -161,10 +188,13 @@ class CropActivity : AppCompatActivity() {
                                      if (isIcon) 100 else 92, it)
                     }
                     if (!isIcon) Wp.saveSource(this, slot, src)   // 永久保留原图（供重新取景）
+                    if (out !== out0) out.recycle()
+                    if (out0 !== src) out0.recycle()
                 } catch (e: Exception) {
                     // ignore
                 }
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     setResult(
                         Activity.RESULT_OK,
                         Intent().putExtra(EXTRA_PATH, f.absolutePath)

@@ -35,13 +35,16 @@ data class AlarmCfg(
     companion object {
         fun from(s: String?): AlarmCfg = try {
             val o = JSONObject(s ?: "")
+            val rp = o.optString("repeat", "once")
             AlarmCfg(
                 enabled = o.optBoolean("enabled", false),
-                hour = o.optInt("hour", 7), minute = o.optInt("minute", 30),
-                repeat = o.optString("repeat", "once"),
+                hour = o.optInt("hour", 7).coerceIn(0, 23), minute = o.optInt("minute", 30).coerceIn(0, 59),
+                repeat = if (rp in setOf("once", "daily", "weekday")) rp else "once",
                 voiceId = o.optString("voiceId"), voiceName = o.optString("voiceName"),
                 prompt = o.optString("prompt"),
-                minChars = o.optInt("minChars", 80), count = o.optInt("count", 1), date = o.optString("date"), providerId = o.optString("providerId"), model = o.optString("model")
+                minChars = o.optInt("minChars", 80).coerceIn(1, 2000),
+                count = o.optInt("count", 1).coerceIn(1, 9),
+                date = o.optString("date"), providerId = o.optString("providerId"), model = o.optString("model")
             )
         } catch (e: Exception) { AlarmCfg() }
     }

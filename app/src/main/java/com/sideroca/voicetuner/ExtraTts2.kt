@@ -21,7 +21,7 @@ object ExtraTts2 {
 
     // ------------------------------------------------------------ System TTS（本地）
     fun system(ctx: android.content.Context, text: String, rate: Double, pitch: Double, cb: SynthCallback): Cancellable {
-        var cancelled = false
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
         var tts: TextToSpeech? = null
         val th = Thread {
             try {
@@ -66,11 +66,11 @@ object ExtraTts2 {
                     return@Thread
                 }
                 val bytes = f.readBytes()
-                if (cancelled) return@Thread
+                if (cancelled.get()) return@Thread
                 cb.onProgress(bytes.size)
                 cb.onFinished(bytes)
             } catch (e: Exception) {
-                if (!cancelled) cb.onError("系统 TTS 出错：" + (e.message ?: e.javaClass.simpleName))
+                if (!cancelled.get()) cb.onError("系统 TTS 出错：" + (e.message ?: e.javaClass.simpleName))
             } finally {
                 try {
                     tts?.shutdown()
@@ -82,7 +82,7 @@ object ExtraTts2 {
         th.start()
         return object : Cancellable {
             override fun cancel() {
-                cancelled = true
+                cancelled.set(true)
                 try {
                     tts?.stop()
                 } catch (e: Exception) {
@@ -165,7 +165,7 @@ object ExtraTts2 {
         jsonPath: String?,
         wrapPcm: Boolean
     ): Cancellable {
-        var cancelled = false
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
         val th = Thread {
             try {
                 cb.onConnected()
@@ -183,7 +183,7 @@ object ExtraTts2 {
                 val code = conn.responseCode
                 val raw = (if (code in 200..299) conn.inputStream else conn.errorStream)
                     ?.use { it.readBytes() } ?: ByteArray(0)
-                if (cancelled) return@Thread
+                if (cancelled.get()) return@Thread
                 if (code !in 200..299) {
                     cb.onError("返回 " + code + "：" + String(raw, Charsets.UTF_8).take(300))
                     return@Thread
@@ -201,13 +201,13 @@ object ExtraTts2 {
                 cb.onProgress(audio.size)
                 cb.onFinished(audio)
             } catch (e: Exception) {
-                if (!cancelled) cb.onError("调用失败：" + (e.message ?: e.javaClass.simpleName))
+                if (!cancelled.get()) cb.onError("调用失败：" + (e.message ?: e.javaClass.simpleName))
             }
         }
         th.start()
         return object : Cancellable {
             override fun cancel() {
-                cancelled = true
+                cancelled.set(true)
                 th.interrupt()
             }
         }

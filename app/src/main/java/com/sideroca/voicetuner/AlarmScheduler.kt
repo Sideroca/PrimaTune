@@ -51,23 +51,36 @@ object AlarmScheduler {
         cancelAll(ctx)
         if (!cfg.enabled) { AlarmService.logStatus(ctx, "调度：闹钟未启用 → 已取消全部"); return }
         val now = System.currentTimeMillis()
+        val onceAt = onceTarget(cfg, now)
+        if (cfg.repeat == "once" && onceAt != null && onceAt <= now) {
+            AlarmService.logStatus(ctx, "调度：一次性闹钟 ${cfg.date} ${cfg.hour}:${cfg.minute} 已过 → 已停用")
+            Store(ctx).alarmJson = cfg.copy(enabled = false).toJson()
+            return
+        }
         val ring = nextTrigger(cfg, now)
         setAlarmClock(ctx, RC_RING, "ring", ring)
-        // 预生成**总是**排一次：时间 = 响铃前 LEAD_MS；若这个时刻已过（比如刚设一个 5 分钟后的闹钟）
-        // → 立刻排（now+5s）。不再有"离得近就不排"那条分支——那等于把失败留给到点。
-        //
-        // ⚠️ 2026-10-16 提速：**刚刚才生成过**（保存 App 时那次，通常几秒~几十秒前）就别再排一次 ——
-        //    日志里"00:33:01 pregen 开始 / 00:33:06 pregen 开始"那种重复跑两遍就是这么来的。
-        //    用最新 wav 的落盘时间判（10 分钟内算"刚生成过"）；不影响"每天重新生成"。
-        val newest = Store(ctx).alarmDir.listFiles()
-            ?.filter { it.isFile && it.name.endsWith(".wav") }?.maxOfOrNull { it.lastModified() } ?: 0L
-        if (newest > 0 && now - newest < 10 * 60_000L) {
-            AlarmService.logStatus(ctx, "调度：响铃=${fmt(ring)}（${(now - newest) / 1000} 秒前刚生成过 → **不重复排**预生成） 精确闹钟=${canExact(ctx)} 重复=${cfg.repeat}")
+        // 预生成按「缓存指纹是否匹配」决定要不要再排，避免刚生成过又重复生成
+        if (AlarmService.cacheMatches(ctx)) {
+            AlarmService.logStatus(ctx, "调度：响铃=${fmt(ring)}（缓存与当前设置一致 → 不重复排预生成） 精确闹钟=${canExact(ctx)} 重复=${cfg.repeat}")
             return
         }
         val preAt = maxOf(ring - LEAD_MS, now + 5_000L)
         setAlarmClock(ctx, RC_PREGEN, "pregen", preAt)
         AlarmService.logStatus(ctx, "调度：响铃=${fmt(ring)} 预生成=${fmt(preAt)} 精确闹钟=${canExact(ctx)} 重复=${cfg.repeat}")
+    }
+
+    /** 一次性闹钟指定日期+时间（无效/未指定返回 null） */
+    private fun onceTarget(cfg: AlarmCfg, now: Long): Long? {
+        if (cfg.repeat != "once" || cfg.date.isBlank()) return null
+        val p = cfg.date.split("-")
+        if (p.size != 3) return null
+        return runCatching {
+            Calendar.getInstance().apply {
+                timeInMillis = now
+                set(p[0].toInt(), p[1].toInt() - 1, p[2].toInt(), cfg.hour, cfg.minute, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        }.getOrNull()
     }
 
     private fun fmt(t: Long): String =
@@ -100,11 +113,15 @@ object AlarmScheduler {
     }
 
     private fun cancelAll(ctx: Context) {
-        // ⚠️ RC_TEST 也要取消（用户 2026-10-14）："系统闹钟自检"排的是 15 秒后的闹钟，
-        // 以前这里只取消 预生成/响铃/贪睡 三条 → **测试闹钟会留在系统里**，等你下次点「立即预生成」
-        // 它到点就响 → 看着像"生成完自己播了"。
         listOf(RC_PREGEN to "pregen", RC_RING to "ring", RC_SNOOZE to "ring", RC_TEST to "test").forEach { (rc, act) ->
-            runCatching { am(ctx).cancel(pi(ctx, rc, act)) }
+            runCatching {
+                val i = Intent(ctx, AlarmReceiver::class.java).putExtra("alarm_action", act)
+                val p = PendingIntent.getBroadcast(
+                    ctx, rc, i, PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+                ) ?: return@runCatching
+                am(ctx).cancel(p)
+                p.cancel()      // 同时清除 PendingIntent，避免 pendingAlive 永远显示 true
+            }
         }
     }
 

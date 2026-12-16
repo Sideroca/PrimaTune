@@ -33,6 +33,30 @@ object Backup {
     private const val MODELS = "custom_models.json"
     private const val AUDIO_PREFIX = "audio/"
     private const val PREVIEW_PREFIX = "previews/"
+    private const val MAX_ENTRY_BYTES = 256L * 1024 * 1024
+
+    private class BoundedInputStream(
+        src: java.io.InputStream,
+        private val max: Long = MAX_ENTRY_BYTES
+    ) : java.io.FilterInputStream(src) {
+        private var count = 0L
+        override fun read(): Int {
+            val b = super.read()
+            if (b >= 0) {
+                count++
+                if (count > max) throw IOException("压缩包内容过大")
+            }
+            return b
+        }
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            val n = super.read(b, off, len)
+            if (n > 0) {
+                count += n
+                if (count > max) throw IOException("压缩包内容过大")
+            }
+            return n
+        }
+    }
 
     fun export(ctx: Context, store: Store, uri: Uri): Result {
         val takes = store.loadTakes()
@@ -57,7 +81,7 @@ object Backup {
         var audioCount = 0
         var previewCount = 0
         val previews = store.voicePreviewFiles()
-        val out = ctx.contentResolver.openOutputStream(uri, "w")
+        val out = ctx.contentResolver.openOutputStream(uri, "wt")
             ?: throw IOException("无法写入所选文件")
         BufferedOutputStream(out).use { bos ->
             ZipOutputStream(bos).use { zip ->
@@ -123,20 +147,38 @@ object Backup {
             ?: throw IOException("无法读取所选文件")
         BufferedInputStream(input).use { bis ->
             ZipInputStream(bis).use { zip ->
+                var totalBytes = 0L
+                fun readBounded(max: Int): ByteArray {
+                    val buf = java.io.ByteArrayOutputStream()
+                    val tmp = ByteArray(8192)
+                    var n: Int
+                    var sum = 0
+                    while (true) {
+                        n = zip.read(tmp)
+                        if (n < 0) break
+                        sum += n; totalBytes += n
+                        if (sum > max || totalBytes > 256L * 1024 * 1024) {
+                            throw IOException("压缩包内容过大或异常")
+                        }
+                        buf.write(tmp, 0, n)
+                    }
+                    return buf.toByteArray()
+                }
+                // 音频流式写入前检查 entry 大小，避免 zip bomb 撑爆内存/磁盘
                 var e: ZipEntry? = zip.nextEntry
                 while (e != null) {
                     val name = e.name.orEmpty()
                     when {
-                        name == TAKES -> takesText = zip.readBytes().toString(Charsets.UTF_8)
-                        name == VOICES -> voicesText = zip.readBytes().toString(Charsets.UTF_8)
-                        name == FAVS -> favText = zip.readBytes().toString(Charsets.UTF_8)
-                        name == MODELS -> modelsText = zip.readBytes().toString(Charsets.UTF_8)
+                        name == TAKES -> takesText = readBounded(32 * 1024 * 1024).toString(Charsets.UTF_8)
+                        name == VOICES -> voicesText = readBounded(8 * 1024 * 1024).toString(Charsets.UTF_8)
+                        name == FAVS -> favText = readBounded(4 * 1024 * 1024).toString(Charsets.UTF_8)
+                        name == MODELS -> modelsText = readBounded(4 * 1024 * 1024).toString(Charsets.UTF_8)
                         !e.isDirectory && name.startsWith(AUDIO_PREFIX) -> {
-                            val f = store.restoreAudioFile(name, zip)
+                            val f = store.restoreAudioFile(name, BoundedInputStream(zip))
                             if (f != null) audioNames.add(f.name)
                         }
                         !e.isDirectory && name.startsWith(PREVIEW_PREFIX) -> {
-                            val f = store.restorePreviewFile(name, zip)
+                            val f = store.restorePreviewFile(name, BoundedInputStream(zip, 32L * 1024 * 1024))
                             if (f != null) previewNames.add(f.name)
                         }
                     }

@@ -69,26 +69,27 @@ object AudioMerge {
         } else {
             afd.use { desc ->
                 val ex = MediaExtractor()
-                ex.setDataSource(desc.fileDescriptor, desc.startOffset, desc.length)
-                var track = -1
-                var fmt: MediaFormat? = null
-                for (i in 0 until ex.trackCount) {
-                    val f = ex.getTrackFormat(i)
-                    val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
-                    if (mime.startsWith("audio/")) {
-                        track = i
-                        fmt = f
-                        break
+                try {
+                    ex.setDataSource(desc.fileDescriptor, desc.startOffset, desc.length)
+                    var track = -1
+                    var fmt: MediaFormat? = null
+                    for (i in 0 until ex.trackCount) {
+                        val f = ex.getTrackFormat(i)
+                        val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
+                        if (mime.startsWith("audio/")) {
+                            track = i
+                            fmt = f
+                            break
+                        }
                     }
-                }
-                if (track < 0 || fmt == null) {
-                    ex.release()
-                    null
-                } else {
-                    ex.selectTrack(track)
-                    val r = readTrackPcm(ex, fmt)
-                    ex.release()
-                    r
+                    if (track < 0 || fmt == null) {
+                        null
+                    } else {
+                        ex.selectTrack(track)
+                        readTrackPcm(ex, fmt)
+                    }
+                } finally {
+                    runCatching { ex.release() }
                 }
             }
         }
@@ -233,6 +234,7 @@ object AudioMerge {
                     val size = le32(ck, 4)
                     when {
                         id == "fmt " -> {
+                            if (size !in 1..4096) return null
                             val f = ByteArray(size)
                             readFully(ins, f)
                             afmt = le16(f, 0)
@@ -241,6 +243,9 @@ object AudioMerge {
                             bits = le16(f, 14)
                         }
                         id == "data" -> {
+                            // 防止损坏/恶意 WAV 声明超大 data 导致 OOM（最多约 2 小时 24k 16bit mono）
+                            val maxBytes = 64 * 1024 * 1024
+                            if (size < 0 || size > maxBytes) return null
                             val d = ByteArray(size)
                             readFully(ins, d)
                             data = d

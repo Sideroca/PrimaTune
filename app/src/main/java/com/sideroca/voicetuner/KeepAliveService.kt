@@ -56,8 +56,8 @@ class KeepAliveService : Service() {
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .build()
-        // Android 14+ 必须带 foregroundServiceType；以前无类型调用可能直接抛异常 → 服务没起来 → 后台断网
-        runCatching {
+        // Android 14+ 必须带 foregroundServiceType；失败立即 stopSelf，避免 5 秒后系统抛异常崩溃
+        try {
             if (Build.VERSION.SDK_INT >= 29) {
                 ServiceCompat.startForeground(
                     this, NOTI_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
@@ -65,6 +65,10 @@ class KeepAliveService : Service() {
             } else {
                 startForeground(NOTI_ID, n)
             }
+        } catch (t: Throwable) {
+            releaseWake()
+            runCatching { stopSelf() }
+            return START_NOT_STICKY
         }
         acquireWake()
         return START_NOT_STICKY

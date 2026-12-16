@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
 import android.os.Handler
@@ -41,11 +43,13 @@ class AlarmService : Service() {
 
     companion object {
         const val EXTRA = "alarm_action"
-        private const val CH = "vt_alarm"                 // 到点响铃用（HIGH：要弹全屏响铃页）
+        private const val CH = "vt_alarm2"                // 到点响铃用（新 ID 才能改掉旧的默认提示音）
         /** 预生成等"幕后"通知用：LOW + 静音 + 不弹（用户 2026-10-16：生成时不该在屏幕前端弹东西） */
         private const val CH_QUIET = "vt_alarm_quiet"
         private const val NOTI_PREGEN = 7301
         const val NOTI_RING = 7302
+        private const val NOTI_PREGEN_FAIL = 7303
+        private const val RING_MAX_MS = 10 * 60_000L
 
         /** 生成窗口：没有可用语音时，现场生成这么久还没好 → **保持静音**（不再用系统铃声顶替） */
         private const val LIVE_GEN_LIMIT_MS = 60_000L   // 几十字稿 1 分钟内能成；超时＝失败
@@ -82,8 +86,7 @@ class AlarmService : Service() {
             }.getOrDefault(false)
         }
 
-        private fun writeStamp(ctx: Context) {
-            val cfg = AlarmCfg.from(Store(ctx).alarmJson)
+        private fun writeStamp(ctx: Context, cfg: AlarmCfg) {
             runCatching {
                 stampFile(ctx).writeText(
                     org.json.JSONObject().apply {
@@ -100,6 +103,7 @@ class AlarmService : Service() {
          * 互相删档（用户 2026-10-10 报的"已准备 1 段却被删空"就是这个）。
          */
         @Volatile var generating = false
+        @Volatile private var lastGenSkipped = false
 
         /**
          * 是否**正在响铃**（服务播放 或 接收器直播）。
@@ -166,10 +170,12 @@ class AlarmService : Service() {
             // 旧的那个还躺在系统里（设置页里就是两条同名「后台任务」）。以前只在 KeepAliveService 启动时删，
             // 而它可能很久不启动 → 改成**任何服务起来时都删一次**（幂等）。
             runCatching { nm.deleteNotificationChannel("vt_keepalive") }
+            runCatching { nm.deleteNotificationChannel("vt_alarm") }   // 旧频道曾带默认提示音，换新 ID
             if (nm.getNotificationChannel(CH) == null) {
                 nm.createNotificationChannel(
                     NotificationChannel(CH, ctx.getString(R.string.alarm_channel), NotificationManager.IMPORTANCE_HIGH).apply {
                         setShowBadge(true); enableVibration(true)
+                        setSound(null, null)      // 只用 TTS 人声，不叠系统默认通知提示音
                     }
                 )
             }
@@ -256,17 +262,21 @@ class AlarmService : Service() {
         val isManualTest = intent?.getBooleanExtra("alarm_test", false) == true
         when (action) {
             "pregen" -> {
-                // 正在响铃时绝不让预生成插进来：它会 startFg 换成静音通知，还会删旧缓存
-                if (ringing) {
-                    status("pregen 跳过：正在响铃")
+                if (ringing || cacheMatches(this)) {
+                    status(if (ringing) "pregen 跳过：正在响铃" else "pregen 跳过：当前设置缓存已匹配")
+                    // 即使跳过也走一次 startForeground，避免 startForegroundService 在 5 秒内没 startForeground 被系统判异常
+                    startFg(NOTI_PREGEN, pregenNoti(getString(R.string.alarm_title), getString(R.string.alarm_preparing)), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC, startId)
                     stopSelf(startId)
                 } else {
-                    startFg(NOTI_PREGEN, pregenNoti(getString(R.string.alarm_title), getString(R.string.alarm_preparing)), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                    if (!startFg(NOTI_PREGEN, pregenNoti(getString(R.string.alarm_title), getString(R.string.alarm_preparing)), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC, startId)) {
+                        return START_NOT_STICKY
+                    }
+                    runCatching { (getSystemService(NotificationManager::class.java))?.cancel(NOTI_PREGEN_FAIL) }
                     val sid = startId
                     Thread {
-                        if (!generate()) runCatching {
+                        if (!generate() && !lastGenSkipped) runCatching {
                             (getSystemService(NotificationManager::class.java))?.notify(
-                                NOTI_PREGEN, pregenNoti(getString(R.string.alarm_title), getString(R.string.alarm_voice_fail)))
+                                NOTI_PREGEN_FAIL, pregenNoti(getString(R.string.alarm_title), getString(R.string.alarm_voice_fail)))
                         }
                         // 用 startId 停：如果期间又来了 "ring" 命令，startId 不匹配 → 服务不会被误停
                         stopSelf(sid)
@@ -275,25 +285,29 @@ class AlarmService : Service() {
             }
             "ring" -> {
                 stopped = false
-                startFg(NOTI_RING, buildRingNoti(this, ringWho(this)), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                if (!startFg(NOTI_RING, buildRingNoti(this, ringWho(this)), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK, startId)) {
+                    return START_NOT_STICKY
+                }
                 startRingFlow(isManualTest)
             }
             // 系统闹钟自检：走**真实链路**（AlarmManager → 广播 → 服务）响一声就停。
-            // 不动真实排期、不弹响铃页、不触发"响完收尾"——只用来证明"系统会不会把进程拉起来"。
             "test" -> {
                 stopped = false
                 ringing = true
-                startFg(NOTI_PREGEN, pregenNoti(getString(R.string.alarm_title), getString(R.string.alarm_selfcheck_running)), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                if (!startFg(NOTI_PREGEN, pregenNoti(getString(R.string.alarm_title), getString(R.string.alarm_selfcheck_running)), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK, startId)) {
+                    return START_NOT_STICKY
+                }
                 status("自检：系统闹钟把进程拉起来了 ✅（这条就是「广播有没有送达」的铁证）")
                 vol = ALARM_GAIN
+                requestAlarmFocus()
                 if (cachedFiles().isNotEmpty()) { files = cachedFiles(); idx = 0; playCurrent() }
                 else status("自检：没有可用语音 → 不出声（自检只验「系统会不会把进程拉起来」）")
                 handler.postDelayed({ stopPlayback(); stopSelf(startId) }, 12_000)
             }
-            "snooze" -> { stopped = true; ringing = false; stopPlayback(); stopDirect(); cancelRingNoti(this); if (!isManualTest) AlarmScheduler.snooze(this, 5); stopSelf() }
-            "dismiss" -> { stopped = true; ringing = false; stopPlayback(); stopDirect(); cancelRingNoti(this); if (!isManualTest) afterRing(); stopSelf() }
-            // 「停止」：只停、**不动排期**（主页打开时 / 响铃页停止 / stopIfRinging 用）
-            "stop" -> { stopped = true; ringing = false; stopPlayback(); stopDirect(); cancelRingNoti(this); stopSelf() }
+            "snooze" -> { stopped = true; ringing = false; handler.removeCallbacks(ringTimeout); stopPlayback(); stopDirect(); cancelRingNoti(this); if (!isManualTest) AlarmScheduler.snooze(this, 5); stopSelf() }
+            "dismiss" -> { stopped = true; ringing = false; handler.removeCallbacks(ringTimeout); stopPlayback(); stopDirect(); cancelRingNoti(this); if (!isManualTest) afterRing(); stopSelf() }
+            // 「停止」：主页打开时 / 响铃页停止 / stopIfRinging 用；一次性闹钟也要做收尾，避免第二天复活
+            "stop" -> { stopped = true; ringing = false; handler.removeCallbacks(ringTimeout); stopPlayback(); stopDirect(); cancelRingNoti(this); if (!isManualTest) afterRing(); stopSelf() }
         }
         return START_NOT_STICKY
     }
@@ -302,11 +316,16 @@ class AlarmService : Service() {
     private fun status(msg: String) = logStatus(this, msg)
 
     // ---------------------------------------------------------------- 前台服务
-    private fun startFg(id: Int, n: Notification, type: Int) {
+    private fun startFg(id: Int, n: Notification, type: Int, startId: Int): Boolean {
         ensureChannel(this)
-        runCatching {
+        return try {
             if (Build.VERSION.SDK_INT >= 29) ServiceCompat.startForeground(this, id, n, type)
             else startForeground(id, n)
+            true
+        } catch (t: Throwable) {
+            status("前台服务启动失败：${t.javaClass.simpleName}: ${t.message}")
+            runCatching { stopSelf(startId) }
+            false
         }
     }
 
@@ -325,7 +344,12 @@ class AlarmService : Service() {
     // ---------------------------------------------------------------- 预生成
     /** 生成到 alarmDir；成功（≥1 段可播）返回 true。失败原因：缺 LLM Key / 没选音色 / LLM 或 TTS 出错。 */
     private fun generate(live: Boolean = false): Boolean {
-        if (generating) { status("pregen 跳过：已有一次生成在进行中（防互相删档）"); return false }
+        if (generating) {
+            lastGenSkipped = true
+            status("pregen 跳过：已有一次生成在进行中（防互相删档）")
+            return false
+        }
+        lastGenSkipped = false
         generating = true
         try {
             val store = Store(this)
@@ -334,11 +358,7 @@ class AlarmService : Service() {
             val pid0 = cfg.providerId.ifBlank { store.providerId }
             val pname0 = TtsProviders.byId(pid0)?.name ?: pid0
             status("pregen 开始：LLM Key=${if (store.llmKey.isBlank()) "空!" else "有"}，音色=${if (cfg.voiceId.isBlank()) "空!" else cfg.voiceName + "(" + cfg.voiceId.take(14) + ")"}，条数=${cfg.count}，字数下限=${cfg.minChars}，厂商=$pname0($pid0)，模型=${cfg.model.ifBlank { store.lastModel }}")
-            // 用户 2026-10-14：**每次生成都是一条全新的** —— 开工先把旧的全部清掉
-            // （"过去生成的、没用上的，不要留在本地"）。生成失败就什么都不留（宁缺勿错）。
-            dir.listFiles()?.filter { it.isFile && it.name != "status.txt" }?.forEach { it.delete() }
-            val tmp = File(dir, "tmp").apply { mkdirs() }
-            tmp.listFiles()?.forEach { it.delete() }
+            // 生成过程只写 tmp/；全部成功后再替换正式文件；失败保留旧缓存（旧缓存若指纹不匹配也不会被误播）
             if (store.llmKey.isBlank()) { status("pregen 失败：没填 LLM Key（设置 → 模型 → 润色）"); return false }
             if (cfg.voiceId.isBlank()) { status("pregen 失败：闹钟没选音色"); return false }
             // 音色 ↔ 厂商 秒失败：任何已知归属的音色（内置/自建）与当前厂商不符，都不要白等 TTS 超时
@@ -349,6 +369,8 @@ class AlarmService : Service() {
                 status("pregen 失败：音色「${cfg.voiceName}」属于 $wantName，而当前 TTS 厂商是 $pname0($pid0) → 请把闹钟音色改选成 $pname0 的音色")
                 return false
             }
+            val tmp = File(dir, "tmp").apply { mkdirs() }
+            tmp.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
             // 方案 B：**离响铃还 >3 分钟**才允许"30 秒失败后再给 90 秒"；到点现场生成（live）一律不重试
             val leftMs = if (live) 0L else (AlarmScheduler.nextTrigger(cfg, System.currentTimeMillis()) - System.currentTimeMillis())
             val msgs = writeMessages(store, cfg, allowLongRetry = !live && leftMs > 3 * 60_000L)
@@ -386,10 +408,33 @@ class AlarmService : Service() {
             }
             val made = tmp.listFiles()?.filter { it.isFile && it.length() > 0 }?.sortedBy { it.name } ?: emptyList()
             if (made.isEmpty()) { status("pregen 失败：没有产出可播的语音"); return false }
-            // 全部成功 → 才清旧、换上新的（这一刻之前，旧缓存一直可播）
-            dir.listFiles()?.filter { it.isFile && it.name != "status.txt" && it.name != "cache.json" }?.forEach { it.delete() }
-            made.forEach { f -> f.renameTo(File(dir, f.name)) }
-            writeStamp(this)                       // 盖指纹：之后"配置变了"的旧缓存不会被误播
+            // 全部成功 → 把旧文件先移到 .old 备份，再把新文件换入；任一步失败都恢复旧缓存
+            val oldBackup = File(dir, ".old").apply { runCatching { deleteRecursively() }; mkdirs() }
+            val oldFiles = dir.listFiles()?.filter { it.isFile && it.name != "status.txt" && it.name != "cache.json" } ?: emptyList()
+            val movedOld = ArrayList<Pair<File, File>>()
+            var failed = false
+            for (f in oldFiles) {
+                val dst = File(oldBackup, f.name)
+                if (runCatching { f.renameTo(dst) }.getOrDefault(false)) movedOld.add(f to dst)
+                else { failed = true; break }
+            }
+            val installed = ArrayList<File>()
+            if (!failed) {
+                for (f in made) {
+                    val dst = File(dir, f.name)
+                    if (runCatching { f.renameTo(dst) }.getOrDefault(false)) installed.add(dst)
+                    else { failed = true; break }
+                }
+            }
+            if (failed) {
+                installed.forEach { runCatching { it.delete() } }
+                movedOld.forEach { (orig, cur) -> runCatching { cur.renameTo(orig) } }
+                status("pregen 失败：替换缓存失败，已保留旧语音")
+                return false
+            }
+            runCatching { oldBackup.deleteRecursively() }
+            runCatching { tmp.deleteRecursively() }
+            writeStamp(this, cfg)                  // 用本次实际配置盖指纹，避免生成期间改配置对不上
             status("pregen 完成：共 ${made.size} 段")
             return true
         } catch (e: Exception) {
@@ -498,6 +543,47 @@ class AlarmService : Service() {
 
     // ---------------------------------------------------------------- 播放
     @Volatile private var stopped = false
+    private var ringIsManual = false
+    private var alarmFocusReq: AudioFocusRequest? = null
+    private val ringTimeout: Runnable = Runnable {
+        if (ringing) {
+            status("响铃超时 ${RING_MAX_MS / 60_000} 分钟 → 自动停止")
+            stopped = true
+            ringing = false
+            handler.removeCallbacks(ringTimeout)
+            stopPlayback()
+            stopDirect()
+            cancelRingNoti(this)
+            if (!ringIsManual) afterRing()
+            stopSelf()
+        }
+    }
+
+    private fun requestAlarmFocus() {
+        runCatching {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setOnAudioFocusChangeListener { /* 闹钟不因短暂失焦静音；只用于礼貌暂停其他媒体 */ }
+                .build()
+            am.requestAudioFocus(req)
+            alarmFocusReq = req
+        }
+    }
+
+    private fun abandonAlarmFocus() {
+        runCatching {
+            alarmFocusReq?.let {
+                (getSystemService(Context.AUDIO_SERVICE) as AudioManager).abandonAudioFocusRequest(it)
+            }
+        }
+        alarmFocusReq = null
+    }
 
     /**
      * 响铃：**只播"当前设置的那段语音"**（用户 2026-10-15：宁可静音，也不播错的）。
@@ -508,7 +594,11 @@ class AlarmService : Service() {
     private fun startRingFlow(isManualTest: Boolean = false) {
         if (ringing) { status("响铃：已在响，忽略这次重复触发（防两个播放器叠在一起）"); return }
         ringing = true
+        ringIsManual = isManualTest
         acquireWake()
+        requestAlarmFocus()
+        handler.removeCallbacks(ringTimeout)
+        handler.postDelayed(ringTimeout, RING_MAX_MS)
         files = cachedFiles()
         vol = ALARM_GAIN                              // 跟随系统闹钟音量；恒定（不做渐强）
         status("响铃：预生成文件 ${files.size} 段（生成中=$generating，手测=$isManualTest）")
@@ -627,6 +717,7 @@ class AlarmService : Service() {
 
 
     private fun stopPlayback() {
+        abandonAlarmFocus()
         runCatching { player?.stop() }
         runCatching { player?.release() }
         player = null
@@ -651,6 +742,8 @@ class AlarmService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        handler.removeCallbacks(ringTimeout)
+        abandonAlarmFocus()
         stopped = true
         ringing = false
         genDoneCb = null

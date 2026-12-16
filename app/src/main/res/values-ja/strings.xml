@@ -513,4 +513,5 @@
     <string name="fav_stale_msg">これらのお気に入りに対応する記録はローカルにありません。お気に入り印だけを削除し、既存の記録は変更しません。復元できる記録がある場合は先に復元してください。</string>
     <string name="fav_stale_ok">整理</string>
     <string name="fav_stale_done">無効なお気に入りを %1$d 件整理しました</string>
+    <string name="toast_ai_stale">待機中にテキストが変更されたため、結果で現在の入力を上書きしませんでした。</string>
 </resources>

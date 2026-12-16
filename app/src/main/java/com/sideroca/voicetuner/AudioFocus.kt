@@ -63,9 +63,14 @@ object AudioFocus {
                     }
                 }
                 .build()
+            val granted = am(ctx).requestAudioFocus(r) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            if (!granted) {
+                req = null
+                lostCb = null
+                return 0
+            }
             req = r
             lostCb = onLost
-            am(ctx).requestAudioFocus(r) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
             myToken
         } catch (e: Exception) {
             0

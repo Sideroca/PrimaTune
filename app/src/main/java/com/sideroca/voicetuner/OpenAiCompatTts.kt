@@ -27,7 +27,7 @@ object OpenAiCompatTts {
         volume: Int = 50,                        // 音量：目前只有阶跃用（扩展参数 volume）
         seed: Int? = null                        // 自定义渠道：填了才发（服务认就用）
     ): Cancellable {
-        var cancelled = false
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
         val th = Thread {
             try {
                 cb.onConnected()
@@ -79,11 +79,11 @@ object OpenAiCompatTts {
                 val code = conn.responseCode
                 if (code !in 200..299) {
                     val err = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    if (!cancelled) cb.onError(provider.name + " 返回 " + code + "：" + err.take(300))
+                    if (!cancelled.get()) cb.onError(provider.name + " 返回 " + code + "：" + err.take(300))
                     return@Thread
                 }
                 val raw = conn.inputStream.use { it.readBytes() }
-                if (cancelled) return@Thread
+                if (cancelled.get()) return@Thread
 
                 // 返回形式由程序自动识别（界面上不再让用户选）：①直接是音频 ②JSON 里 base64 ③JSON 里给下载地址
                 val audio: ByteArray = when {
@@ -129,13 +129,13 @@ object OpenAiCompatTts {
                 cb.onProgress(audio.size)
                 cb.onFinished(audio)
             } catch (e: Exception) {
-                if (!cancelled) cb.onError(provider.name + " 调用失败：" + (e.message ?: e.javaClass.simpleName))
+                if (!cancelled.get()) cb.onError(provider.name + " 调用失败：" + (e.message ?: e.javaClass.simpleName))
             }
         }
         th.start()
         return object : Cancellable {
             override fun cancel() {
-                cancelled = true
+                cancelled.set(true)
                 th.interrupt()
             }
         }

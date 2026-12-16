@@ -169,6 +169,14 @@ class DashScopeClient {
                     callback.onError("连接提前关闭（$code）")
                 }
             }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                runCatching { webSocket.close(1000, null) }
+                if (!done) {
+                    done = true
+                    callback.onError("服务端关闭连接（$code）")
+                }
+            }
         }
 
         val cancellable = object : Cancellable {

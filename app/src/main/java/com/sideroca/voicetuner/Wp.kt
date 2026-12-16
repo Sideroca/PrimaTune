@@ -64,8 +64,17 @@ object Wp {
         var s = 1
         while (longEdge / (s * 2) >= maxEdge) s *= 2
         while (longEdge / s > maxEdge) s *= 2
-        val bmp = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = s })
+        // 保留 3000px 分辨率与 4 张缓存；仅低内存设备（堆上限 < 256MB）用 RGB_565 减半内存，正常设备仍 ARGB_8888
+        val lowMem = Runtime.getRuntime().maxMemory() < 256L * 1024 * 1024
+        val opt = BitmapFactory.Options().apply {
+            inSampleSize = s
+            inPreferredConfig = if (lowMem) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+        }
+        val bmp = BitmapFactory.decodeFile(path, opt)
         if (bmp == null) null else applyExif(bmp, path)
+    } catch (_: OutOfMemoryError) {
+        synchronized(mem) { mem.clear() }
+        null
     } catch (_: Exception) {
         null
     }
@@ -197,11 +206,16 @@ object Wp {
                 }
                 return@Thread
             }
-            synchronized(mem) {
-                if (mem.size > 4) mem.clear()      // 只留最近几张（不 recycle：可能还被别的 ImageView 用着）
-                mem[key] = bmp
+            try {
+                synchronized(mem) {
+                    if (mem.size >= 4 && !mem.containsKey(key)) mem.clear()   // 保持最多 4 张
+                    mem[key] = bmp
+                }
+                img.post { if (img.tag == key) img.setImageBitmap(bmp) }
+            } catch (_: OutOfMemoryError) {
+                synchronized(mem) { mem.clear() }
+                runCatching { bmp.recycle() }
             }
-            img.post { if (img.tag == key) img.setImageBitmap(bmp) }
         }.start()
     }
 }

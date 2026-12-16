@@ -20,7 +20,7 @@ object QwenTtsClient {
         "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation"
 
     fun synthesize(req: SynthRequest, cb: SynthCallback): Cancellable {
-        var cancelled = false
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
         val th = Thread {
             try {
                 cb.onConnected()
@@ -60,7 +60,7 @@ object QwenTtsClient {
                 val code = conn.responseCode
                 val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
                     ?.bufferedReader()?.use { it.readText() }.orEmpty()
-                if (cancelled) return@Thread
+                if (cancelled.get()) return@Thread
                 if (code !in 200..299) {
                     cb.onError("百炼返回 " + code + "：" + text.take(300))
                     return@Thread
@@ -76,15 +76,15 @@ object QwenTtsClient {
                 if (!(raw.size > 12 && raw[0] == 0x52.toByte() && raw[1] == 0x49.toByte())) {
                     raw = wrapWav24kMono(raw)      // 裸 PCM → 套 WAV 头
                 }
-                if (!cancelled) cb.onFinished(raw)
+                if (!cancelled.get()) cb.onFinished(raw)
             } catch (e: Exception) {
-                if (!cancelled) cb.onError("千问 TTS 调用失败：" + (e.message ?: e.javaClass.simpleName))
+                if (!cancelled.get()) cb.onError("千问 TTS 调用失败：" + (e.message ?: e.javaClass.simpleName))
             }
         }
         th.start()
         return object : Cancellable {
             override fun cancel() {
-                cancelled = true
+                cancelled.set(true)
                 th.interrupt()
             }
         }

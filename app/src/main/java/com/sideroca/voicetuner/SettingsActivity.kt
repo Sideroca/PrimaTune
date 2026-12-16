@@ -710,11 +710,15 @@ class SettingsActivity : AppCompatActivity() {
                 store.llmBaseUrl, store.llmKey, store.llmModel, sys, src,
                 store.llmMaxTokens, store.llmTemp / 10.0, store.llmLevel
             ) { out, err ->
-                runOnUiThread { if (out != null) showTranslated(out) else Toast.makeText(this, err ?: getString(R.string.trans_failed), Toast.LENGTH_SHORT).show() }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (out != null) showTranslated(out) else Toast.makeText(this, err ?: getString(R.string.trans_failed), Toast.LENGTH_SHORT).show()
+                }
             }
         } else {
             TransClient.translate(src, store.trTarget, store.trLastSource, store.transEmail) { out, err, s2 ->
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     if (out != null) { s2?.let { store.trLastSource = it }; showTranslated(out) }
                     else Toast.makeText(this, err ?: getString(R.string.trans_failed), Toast.LENGTH_SHORT).show()
                 }
@@ -852,13 +856,13 @@ class SettingsActivity : AppCompatActivity() {
     private fun startRecPlayback(t: Take) {
         try {
             stopRecPlayback()
-            // 统一由 AudioFocus 仲裁：新的播放会先让上一个持有者停下（跨 Activity 防叠音）
-            recFocusToken = AudioFocus.request(this) { stopRecPlayback() }
             val f = store.fileOf(t)
             if (!f.exists()) {
                 Toast.makeText(this, getString(R.string.file_missing), Toast.LENGTH_SHORT).show()
                 return
             }
+            // 统一由 AudioFocus 仲裁：新的播放会先让上一个持有者停下（跨 Activity 防叠音）
+            recFocusToken = AudioFocus.request(this) { stopRecPlayback() }
             recPlayer = android.media.MediaPlayer().apply {
                 setAudioAttributes(
                     android.media.AudioAttributes.Builder()
@@ -912,11 +916,14 @@ class SettingsActivity : AppCompatActivity() {
     /** 备份卡的小字：记录条数 · 本地占用 · 上次备份 */
     private fun refreshBackupStats() {
         val tv = findViewById<TextView>(R.id.tvBackupStats) ?: return
-        val n = store.loadTakes().size
-        val size = sizeText(store.storageBytes())
         val last = if (store.lastBackupAt > 0) TimeFmt.record(store.lastBackupAt)
         else getString(R.string.backup_never)
-        tv.text = getString(R.string.backup_stats, n, size, last)
+        Thread {
+            val n = store.loadTakes().size
+            val size = sizeText(store.storageBytes())
+            val text = getString(R.string.backup_stats, n, size, last)
+            runOnUiThread { if (!isFinishing && !isDestroyed) tv.text = text }
+        }.start()
     }
 
     private fun sizeText(bytes: Long): String = when {
@@ -1066,9 +1073,14 @@ class SettingsActivity : AppCompatActivity() {
                 .setTitle(getString(R.string.rec_recover_title))
                 .setMessage(getString(R.string.rec_recover_msg, n))
                 .setPositiveButton(getString(R.string.rec_recover_go)) { _, _ ->
-                    val got = store.recoverTakes()
-                    toast(getString(R.string.rec_recover_ok, got))
-                    buildRecords()
+                    Thread {
+                        val got = runCatching { store.recoverTakes() }.getOrDefault(0)
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            toast(getString(R.string.rec_recover_ok, got))
+                            buildRecords()
+                        }
+                    }.start()
                 }
                 .setNegativeButton(getString(R.string.common_cancel), null)
                 .create()
@@ -1898,7 +1910,10 @@ class SettingsActivity : AppCompatActivity() {
     private fun applyProvider(providerId: String) {
         val p = TtsProviders.byId(providerId) ?: return
         val isBailian = p.shape == "dashscope"
-        etKey.setText(store.providerKey(providerId))
+        val keyForProv = store.providerKey(providerId).ifBlank {
+            if (providerId == "aliyun-bailian") store.apiKey else ""
+        }
+        etKey.setText(keyForProv)
         etKey.hint = p.keyHint
         // 密钥历史：点进这一栏（键盘弹出）时自动展开下拉
         (etKey as? android.widget.AutoCompleteTextView)?.let { ac ->
