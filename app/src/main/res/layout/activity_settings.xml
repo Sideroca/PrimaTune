@@ -259,20 +259,23 @@
                                 android:text="@string/btn_save_api"
                                 android:textColor="@color/txt"
                                 android:textSize="13sp" />
-                            <TextView
-                                android:id="@+id/btnAddModel"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="8dp"
-                                android:background="@drawable/bg_btn"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:paddingHorizontal="14dp"
-                                android:paddingVertical="8dp"
-                                android:text="@string/btn_add_model"
-                                android:textColor="@color/txt"
-                                android:textSize="13sp" />
                         </LinearLayout>
+                        <TextView
+                            android:id="@+id/btnAddModel"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/bg_btn"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:maxLines="1"
+                            android:paddingHorizontal="14dp"
+                            android:paddingVertical="8dp"
+                            android:singleLine="true"
+                            android:text="@string/btn_add_model"
+                            android:textColor="@color/txt"
+                            android:textSize="13sp" />
                     </LinearLayout>
 
                     <LinearLayout style="@style/VtCard">
