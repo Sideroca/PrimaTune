@@ -727,6 +727,14 @@ class MainActivity : AppCompatActivity() {
             .start()
     }
 
+    /** 收起参数浮卡时把「高级参数」折叠回去，下次重新打开保持收起状态 */
+    private fun collapseAdvancedOnCardClose() {
+        if (::llAdvanced.isInitialized && ::tvAdvanced.isInitialized) {
+            setAdvanced(false, animate = false)
+        }
+        if (::store.isInitialized) store.advExpanded = false
+    }
+
     private fun hideParamsCard() {
         hideParamsCardTo(if (paramsFromLeft) -1 else 1)
     }
@@ -734,6 +742,7 @@ class MainActivity : AppCompatActivity() {
     private fun hideParamsCardTo(side: Int) {
         if (!paramsShown || !::paramOverlay.isInitialized) return
         paramsShown = false
+        collapseAdvancedOnCardClose()
         val card = cardParams
         val overlay = paramOverlay
         card.animate().cancel()
@@ -758,6 +767,7 @@ class MainActivity : AppCompatActivity() {
     private fun hideParamsCardInstant() {
         if (!::paramOverlay.isInitialized) return
         paramsShown = false
+        collapseAdvancedOnCardClose()
         cardParams.animate().cancel()
         cardParams.translationX = 0f
         cardParams.alpha = 1f
