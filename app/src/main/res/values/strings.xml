@@ -325,6 +325,7 @@
     <string name="pfx_role">角色提示词：</string>
     <string name="pfx_provider">当前 TTS 厂商：</string>
     <string name="pfx_params">该厂商接受的参数：</string>
+    <string name="pfx_tags">当前模型支持的正文标签写法：</string>
     <string name="params_only_text_voice">（仅文本与音色）</string>
     <string name="not_specified">未指定</string>
     <string name="pfx_extra">补充说明：</string>
@@ -469,6 +470,7 @@
     <string name="smartfill_a_bad">⚠️ 风格指令失败：%1$s</string>
     <string name="smartfill_b_ok">✅ 原文已加情感标签</string>
     <string name="smartfill_b_bad">⚠️ 加标签失败：%1$s</string>
+    <string name="smartfill_b_skip">— 该模型不支持正文标签（已跳过）</string>
     <string name="smartfill_tag_none">模型没给出带标签的文本</string>
     <string name="smartfill_prov_switched">🔁 已按音色自动切换厂商：%1$s</string>
     <string name="smartfill_prov_nokey">⚠️ 该音色属于「%1$s」，但没存 Key，未自动切换</string>

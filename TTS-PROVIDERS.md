@@ -125,6 +125,30 @@
 
 ---
 
+### 2.3 正文内标签 / 情绪语法（智能填参用）
+
+> 更新：2026-12-16。`TtsCaps.tagSpec(providerId, modelId)` 是智能填参实际读取的数据源。
+
+| 厂商 / 模型 | 正文内标签 | 写法 / 说明 |
+|---|:---:|---|
+| 阿里云百炼（CosyVoice / Qwen-Audio / Qwen3-TTS-Instruct） | — | 不用正文标签；情绪/风格写 `instruction(s)`（全局指令） |
+| 百炼普通 Qwen-TTS / Qwen3-TTS-Flash | — | 不支持风格指令，也不支持标签 |
+| OpenAI `gpt-4o-mini-tts` | — | 不用正文标签；风格写 `instructions` |
+| Groq `orpheus-v1-english` | ✅ | 英文方括号 vocal directions，如 `[cheerful]`、`[sad]`、`[excited]`、`[whisper]` |
+| Groq `orpheus-arabic-saudi` | — | 不支持 vocal directions |
+| Step 阶跃 | ✅ | 正文内圆括号 inline 指令，如 `（轻声）`、`（放慢）`、`（加重）`；另有全局 `instruction` ≤200 字 |
+| xAI `grok-tts` | — | 不支持风格指令或标签 |
+| ElevenLabs v3 / v4 | ✅ | 正文内方括号 audio tags，如 `[whisper]`、`[sighs]`、`[excited]`、`[laughs]`，可自然语言 |
+| MiniMax | — | 不用正文标签；情绪由 `emotion` 参数（happy/sad/angry/fearful/disgusted/surprised/calm/fluent/whisper）控制 |
+| Fish Audio S2 / S2.1 | ✅ | 正文内方括号自然语言提示，如 `[happy]`、`[whispering]`、`[excited]` |
+| Fish Audio S1 | ✅ | 旧式圆括号情绪标签，如 `(happy)`、`(sad)`、`(angry)`、`(excited)` |
+| Gemini TTS | ✅ | 方括号音频标签（如 `[excited]`、`[whisper]`、`[determination]`）或尖括号人声事件（如 `<breath>`、`<sigh>`、`<short pause>`） |
+| MiMo 小米 | ✅ | 正文任意位置方括号音频标签，如 `[低声耳语]`、`[放声大笑]`、`[叹气]`、`[停顿]`、`[咳嗽]` |
+| IndexTTS / 系统 TTS | — | 不支持正文标签 |
+| 自定义渠道 | ? | 未知，默认不加标签 |
+
+---
+
 ## 3. 厂商详情
 
 ### 3.1 阿里云百炼 `aliyun-bailian`

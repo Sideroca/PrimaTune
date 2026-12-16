@@ -43,6 +43,7 @@ import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -125,6 +126,8 @@ class MainActivity : AppCompatActivity() {
     /** 快速删除（整框 / 整版清空）判定：单次按住删除键连续删除 ≥1.8s；中断超过该间隔即视为松开 */
     private val HOLD_DEL_MS = 1800L
     private val HOLD_DEL_GAP_MS = 600L
+    /** 情绪描述框快速删除：按住约 1.5s（加上输入法首次重复延迟约 2s） */
+    private val INSTR_HOLD_DEL_MS = 1500L
     /** 模型下拉当前对应的厂商 + 自定义模型签名（避免重复重设 adapter 把展开的下拉关掉） */
     private var modelAdapterKey: String? = null
     private val customVoices = mutableListOf<CustomVoice>()
@@ -302,6 +305,10 @@ class MainActivity : AppCompatActivity() {
     /** 卡片外触摸：轻点立即收回；按住横向拖动则跟手调整左右隐藏距离，松手再决定收回或回中 */
     private var outsideTouchActive = false
     private var outsideTouchDragging = false
+    private var cardTouchActive = false
+    private var cardTouchDragging = false
+    private var cardTouchDownX = 0f
+    private var cardTouchDownY = 0f
     private var outsideDownX = 0f
     private var outsideDownY = 0f
     /** 壁纸固定高度（防止 IME 弹出导致 window 缩高、centerCrop 重新缩放使壁纸“上跑”） */
@@ -322,6 +329,17 @@ class MainActivity : AppCompatActivity() {
         // 壁纸铺满状态栏：内容延伸到系统栏后面，再用 insets 给内容留白
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
+        // 返回键：参数浮卡显示时先收起卡片（含高级参数展开状态），而不是直接退出到桌面
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (::paramOverlay.isInitialized && paramsShown) {
+                    hideParamsCard()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
         mark("setContentView 之后（窗口已铺）")
         runCatching {
             val mainRoot = findViewById<View>(R.id.mainRoot)
@@ -351,8 +369,8 @@ class MainActivity : AppCompatActivity() {
                 val etBottom = etTop + etTextV.height
                 val genBottom = gLoc[1] - rLoc[1] + genV.height + scrollY
                 val below = genBottom - etBottom
-                // 极限位置在基础上再上移 3px（用户指定）
-                val avail = rootH - bottomInset - dp(12) - etTop - below - 3
+                // 极限位置在基础上再上移 5px（先 3px，后追加 2px）
+                val avail = rootH - bottomInset - dp(12) - etTop - below - 5
                 (etTextV as? android.widget.TextView)?.maxHeight = avail.coerceAtLeast(dp(80))
                 maxHeightSet = true
             }
@@ -856,13 +874,15 @@ class MainActivity : AppCompatActivity() {
         etText = findViewById(R.id.etText)
         (etText as? ScrollBodyEditText)?.bindScrollTarget(svRoot)
         btnClearText = findViewById(R.id.btnClearText)
-        // 清空叉号：仅清空文本，不改变其它参数
+        etInstr = findViewById(R.id.etInstr)
+        // 清空叉号：清空正文，同时清掉情绪/风格指令框（以及种子），并退出多译版模式
         btnClearText.setOnClickListener {
-            transVersions.clear(); trDelLine = -1; trHoldStart = 0L; trHoldLast = 0L   // 整段清空 = 退出多译版模式，别被"删字"逻辑拆行
+            transVersions.clear(); trDelLine = -1; trHoldStart = 0L; trHoldLast = 0L
             etText.setText("")
+            etInstr.setText("")
+            if (::etSeed.isInitialized) etSeed.setText("")
             etText.requestFocus()
         }
-        etInstr = findViewById(R.id.etInstr)
         // 「情绪 / 风格指令」：① 任何改动（选情感按钮 / 手输）都清空骰子，让模型重新自由发挥；
         // ② 快速删除改为：**单次按住删除键连续删除超过 1.8s** 才整框清空（松开或间隔太久重新计时）。
         etInstr.addTextChangedListener(object : TextWatcher {
@@ -892,7 +912,7 @@ class MainActivity : AppCompatActivity() {
                 val now = android.os.SystemClock.uptimeMillis()
                 if (instrHoldStart == 0L || now - instrHoldLast > HOLD_DEL_GAP_MS) instrHoldStart = now
                 instrHoldLast = now
-                if (now - instrHoldStart >= HOLD_DEL_MS && !etInstr.text.isNullOrEmpty()) {
+                if (now - instrHoldStart >= INSTR_HOLD_DEL_MS && !etInstr.text.isNullOrEmpty()) {
                     instrHoldStart = 0L; instrHoldLast = 0L
                     instrClearing = true
                     etInstr.setText("")
@@ -933,6 +953,11 @@ class MainActivity : AppCompatActivity() {
                     android.view.inputmethod.BaseInputConnection.getComposingSpanStart(it) >= 0
                 } ?: false
                 handleMultiVersionEdit(s?.toString() ?: "", editStart, editRemoved, editAdded, composing)
+                // 大段粘贴/程序写入：最后停留在文本最上方（如 123…），不要自动滚到末尾
+                if (editAdded > 30) {
+                    etText.post { etText.scrollTo(0, 0) }
+                    etText.postDelayed({ etText.scrollTo(0, 0) }, 80)
+                }
                 // 文本被编辑/清空后，「✅ 完成」不再成立，立刻收掉
                 clearDoneStatusIfStale(edited = true)
             }
@@ -1010,6 +1035,60 @@ class MainActivity : AppCompatActivity() {
         cardParams.isClickable = true
         cardParams.setOnClickListener { /* 吃掉卡片内空白处点击，避免穿透到遮罩关闭 */ }
         paramOverlay.setOnClickListener { hideParamsCard() }
+        // 打开高级参数后卡片很高、外点区域很小：在卡片自身的空白处左右拖动也能收起（松手即收回）
+        cardParams.setOnTouchListener { _, ev ->
+            val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    cardTouchActive = true
+                    cardTouchDragging = false
+                    cardTouchDownX = ev.rawX
+                    cardTouchDownY = ev.rawY
+                    cardParams.animate().cancel()
+                    false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (cardTouchActive) {
+                        val dx = ev.rawX - cardTouchDownX
+                        val dy = ev.rawY - cardTouchDownY
+                        if (!cardTouchDragging && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.1f) {
+                            cardTouchDragging = true
+                        }
+                        if (cardTouchDragging) {
+                            val w = cardParams.width.coerceAtLeast(1)
+                            val max = (w + dp(48)).toFloat()
+                            val tx = dx.coerceIn(-max, max)
+                            cardParams.translationX = tx
+                            val prog = (Math.abs(tx) / w).coerceIn(0f, 1f)
+                            cardParams.alpha = 1f - prog * 0.35f
+                            return@setOnTouchListener true
+                        }
+                    }
+                    false
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (cardTouchDragging) {
+                        hideParamsCardTo(if (cardParams.translationX < 0) -1 else 1)
+                        cardTouchActive = false
+                        cardTouchDragging = false
+                        true
+                    } else {
+                        cardTouchActive = false
+                        false
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    if (cardTouchDragging) {
+                        cardParams.animate().translationX(0f).alpha(1f)
+                            .setDuration(160).setInterpolator(DecelerateInterpolator()).start()
+                    }
+                    cardTouchActive = false
+                    cardTouchDragging = false
+                    false
+                }
+                else -> false
+            }
+        }
         paramScroll.setOnTouchListener { _, ev ->
             if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
                 val r = android.graphics.Rect()
@@ -1388,18 +1467,27 @@ class MainActivity : AppCompatActivity() {
         // ── ⓪ 音色 ↔ 厂商 自动校正（会改 store.providerId；返回一句要显示的话） ──
         val alignNote = alignProviderToVoice()
 
-        val voice = if (voiceIsCustom) getString(R.string.voice_custom) else (allVoices().firstOrNull { it.id == currentVoiceId }?.name ?: "")
-        // 当前 TTS 厂商 + 它接受的参数：**系统按当前配置自动附带**（不让模型去猜 provider）
+        // 当前界面里实际填的模型优先（可能手改过还没生成）；空则回退 lastModel / 厂商首模型
+        val modelNow = TtsProviders.modelIdOf(etModel.text.toString().trim())
+            .ifBlank { store.lastModel }
+            .ifBlank { TtsProviders.modelsOf(store.providerId, store.customModels(store.providerId)).firstOrNull().orEmpty() }
+        if (modelNow.isNotBlank()) store.lastModel = modelNow
+
+        val vidNow = selectedVoiceId()
+        val voice = allVoices().firstOrNull { it.id == vidNow }?.name?.takeIf { it.isNotBlank() }
+            ?: if (voiceIsCustom && vidNow.isNotBlank()) vidNow else getString(R.string.voice_custom)
+        // 当前 TTS 厂商 + 模型 + 支持的参数 + 正文标签语法：系统按当前配置自动附带（不让模型猜）
         val prov = TtsProviders.byId(store.providerId)
-        // 该模型吃不吃"情绪/风格指令"（由**软件**按数据判定，不让 LLM 猜）
-        val instrOk = TtsModels.supports(store.providerId, store.lastModel, "instruction")
+        val instrOk = TtsModels.supports(store.providerId, modelNow, "instruction")
+        val tagSpec = TtsCaps.tagSpec(store.providerId, modelNow)
         val head = buildString {
             if (prov != null) {
                 append(getString(R.string.pfx_provider)).append(prov.name).append("（").append(prov.id).append("）\n")
-                append(getString(R.string.pfx_model)).append(store.lastModel.ifBlank { getString(R.string.not_specified) }).append('\n')
-                val params = TtsModels.supportedNames(store.providerId, store.lastModel)
+                append(getString(R.string.pfx_model)).append(modelNow.ifBlank { getString(R.string.not_specified) }).append('\n')
+                val params = TtsModels.supportedNames(store.providerId, modelNow)
                 append(getString(R.string.pfx_params)).append(if (params.isEmpty()) getString(R.string.params_only_text_voice) else params.joinToString("、")).append('\n')
-                if (!instrOk) append(getString(R.string.pfx_no_instr)).append('\n')   // 例如 CosyVoice 之外的普通 Qwen-TTS
+                append(getString(R.string.pfx_tags)).append(tagSpec.guide).append('\n')
+                if (!instrOk) append(getString(R.string.pfx_no_instr)).append('\n')
             }
             append(getString(R.string.pfx_voice)).append(voice.ifBlank { getString(R.string.not_specified) }).append('\n')
             val role = store.rolePrompt(roleVoiceId())
@@ -1425,7 +1513,11 @@ class MainActivity : AppCompatActivity() {
                     else -> getString(R.string.smartfill_a_bad, a)
                 })
                 append("　")
-                append(if (b == OK) getString(R.string.smartfill_b_ok) else getString(R.string.smartfill_b_bad, b))
+                append(when (b) {
+                    OK -> getString(R.string.smartfill_b_ok)
+                    SKIP -> getString(R.string.smartfill_b_skip)
+                    else -> getString(R.string.smartfill_b_bad, b)
+                })
                 if (!alignNote.isNullOrBlank()) append('\n').append(alignNote)
             }
         }
@@ -1454,8 +1546,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // ── B) 给原文加情感标签 → etText（**不动** etInstr） ──
-        LlmClient.ask(
+        // ── B) 给原文加情感标签 → etText（**不动** etInstr）──
+        if (!tagSpec.supported) {
+            tagRes = SKIP          // 该模型不吃正文标签：不要往原文里乱塞 [标签]
+            settle()
+        } else LlmClient.ask(
             store.llmBaseUrl, store.llmKey, store.llmModel,
             LlmClient.DEFAULT_TAG_PROMPT,
             head + getString(R.string.pfx_text_raw) + "\n" + text,
@@ -1464,9 +1559,10 @@ class MainActivity : AppCompatActivity() {
             ui {
                 tagRes = if (out == null) (err ?: getString(R.string.toast_req_fail)) else {
                     val tagged = stripCodeFence(out).trim()
+                    val hasTag = tagged.isNotEmpty() && tagged != text &&
+                        Regex("[\\[（(<]").containsMatchIn(tagged)
                     when {
-                        tagged.isEmpty() -> getString(R.string.smartfill_tag_none)
-                        '[' !in tagged -> getString(R.string.smartfill_tag_none)   // 安全网：没标签就不覆盖原文
+                        !hasTag -> getString(R.string.smartfill_tag_none)
                         else -> { etText.setText(tagged); OK }
                     }
                 }
@@ -1498,6 +1594,12 @@ class MainActivity : AppCompatActivity() {
         val k = store.providerKey(want).ifBlank { if (want == VoiceProviders.BAILIAN) store.apiKey else "" }
         if (k.isBlank()) return getString(R.string.smartfill_prov_nokey, target.name)
         store.providerId = want
+        val models = TtsProviders.modelsOf(want, store.customModels(want))
+        val saved = store.lastModel
+        if (models.isNotEmpty() && (saved.isBlank() || saved !in models)) {
+            val chosen = models.firstOrNull().orEmpty()
+            if (chosen.isNotBlank()) store.lastModel = chosen
+        }
         setModelField(store.lastModel)
         rebuildFormats()
         syncProviderField()
@@ -2031,7 +2133,33 @@ class MainActivity : AppCompatActivity() {
         syncProviderField()
     }
 
-    /** 主页「TTS 厂商」：**填空 ＋ 下拉**（点一下弹可选清单；也可直接打字筛）——不再摆一堆芯片 */
+    private var suppressProviderWatch = false
+
+    /** 切换主页 TTS 厂商：同步默认模型 + 模型下拉清单 + 参数置灰 + 格式清单 */
+    private fun applyMainProvider(id: String, rewriteField: Boolean) {
+        val p = TtsProviders.byId(id) ?: return
+        store.providerId = p.id
+        val models = TtsProviders.modelsOf(p.id, store.customModels(p.id))
+        val saved = store.lastModel
+        val chosen = if (saved.isNotBlank() && saved in models) saved else models.firstOrNull().orEmpty()
+        if (models.isNotEmpty()) {
+            if (chosen.isNotBlank()) {
+                store.lastModel = chosen
+                setModelField(chosen)
+            }
+        } else if (saved.isNotBlank()) {
+            setModelField(saved)         // 自定义渠道无预设模型：保留已填模型
+        }
+        val typedBefore = etProvMain.text?.toString().orEmpty()
+        suppressProviderWatch = true
+        syncVoiceUi()                    // renderChips + syncProviderField（写厂商显示 + 刷新模型 adapter）
+        if (!rewriteField) etProvMain.setText(typedBefore, false)
+        suppressProviderWatch = false
+        updateModelAdapter(force = true)
+        rebuildFormats()
+    }
+
+    /** 主页「TTS 厂商」：**填空 ＋ 下拉**（点一下弹可选清单；也可直接打字筛） */
     private fun setupProviderField() {
         if (!::etProvMain.isInitialized) return
         etProvMain.setAdapter(ContainsAdapter(this, TtsProviders.all.map { TtsProviders.display(it) }))
@@ -2040,20 +2168,35 @@ class MainActivity : AppCompatActivity() {
         etProvMain.setOnFocusChangeListener { _, has -> if (has) etProvMain.showDropDown() }
         etProvMain.setOnItemClickListener { _, _, _, _ ->
             val id = TtsProviders.idOf(etProvMain.text.toString())
-            if (TtsProviders.byId(id) != null) {
-                store.providerId = id
-                setModelField(store.lastModel)
-                syncVoiceUi()
-                rebuildFormats()
-            }
+            if (TtsProviders.byId(id) != null) applyMainProvider(id, rewriteField = true)
         }
+        etProvMain.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (suppressProviderWatch) return
+                val typed = s?.toString().orEmpty().trim()
+                if (typed.isEmpty()) return
+                val hit = TtsProviders.byId(TtsProviders.idOf(typed)) ?: run {
+                    val norm = typed.lowercase().filter { !it.isWhitespace() }
+                    TtsProviders.all.firstOrNull {
+                        it.id.equals(typed, true) || it.name.equals(typed, true) ||
+                            TtsProviders.display(it).lowercase().filter { c -> !c.isWhitespace() } == norm
+                    }
+                }
+                if (hit != null && hit.id != store.providerId) applyMainProvider(hit.id, rewriteField = false)
+            }
+        })
     }
 
     /** 把当前厂商写进那个填空栏（false = 不触发筛选） */
     private fun syncProviderField() {
         if (!::etProvMain.isInitialized) return
         val p = TtsProviders.byId(store.providerId)
+        val prev = suppressProviderWatch
+        suppressProviderWatch = true
         etProvMain.setText(if (p == null) "" else TtsProviders.display(p), false)
+        suppressProviderWatch = prev
         updateModelAdapter()
     }
 

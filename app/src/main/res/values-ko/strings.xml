@@ -325,6 +325,7 @@
     <string name="pfx_role">역할 프롬프트:</string>
     <string name="pfx_provider">현재 TTS 공급업체:</string>
     <string name="pfx_params">이 공급업체가 허용하는 파라미터:</string>
+    <string name="pfx_tags">현재 모델이 지원하는 본문 태그 표기: </string>
     <string name="params_only_text_voice">(텍스트와 음성만)</string>
     <string name="not_specified">지정 안 됨</string>
     <string name="pfx_extra">추가 설명:</string>
@@ -469,6 +470,7 @@
     <string name="smartfill_a_bad">⚠️ 스타일 지시 실패: %1$s</string>
     <string name="smartfill_b_ok">✅ 원문에 감정 태그를 추가했습니다</string>
     <string name="smartfill_b_bad">⚠️ 태그 추가 실패: %1$s</string>
+    <string name="smartfill_b_skip">— 이 모델은 본문 태그를 지원하지 않음(건너뜀)</string>
     <string name="smartfill_tag_none">모델이 태그된 본문을 주지 않았습니다</string>
     <string name="smartfill_prov_switched">🔁 음색에 맞춰 공급자를 자동 전환: %1$s</string>
     <string name="smartfill_prov_nokey">⚠️ 이 음색은 %1$s 소속이지만 Key 가 없어 전환하지 않았습니다</string>

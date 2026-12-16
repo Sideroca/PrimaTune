@@ -325,6 +325,7 @@
     <string name="pfx_role">ロールプロンプト：</string>
     <string name="pfx_provider">現在の TTS ベンダー：</string>
     <string name="pfx_params">このベンダーが受け付けるパラメータ：</string>
+    <string name="pfx_tags">このモデルが使える本文タグの書き方：</string>
     <string name="params_only_text_voice">（テキストと音色のみ）</string>
     <string name="not_specified">未指定</string>
     <string name="pfx_extra">補足説明：</string>
@@ -469,6 +470,7 @@
     <string name="smartfill_a_bad">⚠️ スタイル指示に失敗：%1$s</string>
     <string name="smartfill_b_ok">✅ 原文に感情タグを追加しました</string>
     <string name="smartfill_b_bad">⚠️ タグ付けに失敗：%1$s</string>
+    <string name="smartfill_b_skip">— このモデルは本文タグ非対応（スキップ）</string>
     <string name="smartfill_tag_none">モデルがタグ付き本文を返しませんでした</string>
     <string name="smartfill_prov_switched">🔁 音色に合わせてプロバイダを自動切替：%1$s</string>
     <string name="smartfill_prov_nokey">⚠️ この音色は「%1$s」のものですが Key 未保存のため切り替えません</string>

@@ -157,4 +157,54 @@ object TtsCaps {
 
     /** 本表有没有这家/这个模型的已核数据 */
     fun verified(providerId: String?, modelId: String?): Boolean = of(providerId, modelId) != null
+    /** 正文内标签语法（智能填参第二条请求用） */
+    data class TagSpec(val supported: Boolean, val guide: String)
+
+    /**
+     * 当前 (厂商, 模型) 是否支持正文内情感/音频标签，以及正确写法。
+     * 依据：TTS-PROVIDERS.md + 各厂商官方文档（2026-12-16 复核）。
+     */
+    fun tagSpec(providerId: String?, modelId: String?): TagSpec {
+        val pid = providerId.orEmpty()
+        val m = modelId?.trim().orEmpty()
+        return when (pid) {
+            "aliyun-bailian" -> if (TtsModels.supports(pid, m, INSTR))
+                TagSpec(false, "该模型不识别正文内情感标签；情绪/语气请写在「情绪/风格指令」字段，正文不要加 [标签]。")
+            else
+                TagSpec(false, "该模型不支持风格指令，也不支持正文标签；正文保持原样，不要加任何标签。")
+
+            "openai" -> TagSpec(false, "该模型不识别正文内方括号标签；风格/情绪请写在 instructions（「情绪/风格指令」）里，正文不要加标签。")
+
+            "groq" -> if (m.contains("english", ignoreCase = true))
+                TagSpec(true, "支持正文内英文方括号 vocal directions，例如 [cheerful]、[sad]、[excited]、[whisper]，放在对应句子前。")
+            else
+                TagSpec(false, "该模型不支持 vocal directions / 正文标签；正文保持原样，不要加标签。")
+
+            "step" -> TagSpec(true, "支持正文内圆括号 inline 指令，例如（轻声）、（放慢）、（加重），放在对应句子前；也可配合全局风格指令（≤200字）。")
+
+            "xai" -> TagSpec(false, "该模型不支持风格指令或正文标签；正文保持原样，不要加任何标签。")
+
+            "elevenlabs" -> TagSpec(true, "支持正文内方括号 audio tags，例如 [whisper]、[sighs]、[excited]、[laughs]，可用自然语言描述，放在对应句子/片段前。")
+
+            "minimax" -> TagSpec(false, "该模型不识别正文内方括号标签；情绪由全局 emotion 参数表达（happy/sad/angry/fearful/disgusted/surprised/calm/fluent/whisper），正文保持原样，自然语言风格指令写进「情绪/风格指令」。")
+
+            "fish" -> if (m == "s1")
+                TagSpec(true, "该模型（s1）使用圆括号情绪标签，例如 (happy)、(sad)、(angry)、(excited)，放在对应句子前；不要用方括号。")
+            else
+                TagSpec(true, "该模型（S2/S2.1）使用方括号自然语言情绪/语气提示，例如 [happy]、[whispering]、[excited]、[laugh]，放在对应句子前。")
+
+            "gemini" -> TagSpec(true, "支持正文内标签：可用方括号音频标签（如 [excited]、[whisper]、[determination]）或尖括号人声事件（如 <breath>、<sigh>、<short pause>），放在对应位置；风格也可写在自然语言指令里。")
+
+            "mimo" -> TagSpec(true, "支持在正文任意位置插入方括号音频标签，例如 [低声耳语]、[放声大笑]、[叹气]、[停顿]、[咳嗽] 等，用来细粒度控制语气/情绪/表达。")
+
+            "index-tts" -> TagSpec(false, "该模型不支持正文标签；正文保持原样，不要加标签。")
+
+            "system" -> TagSpec(false, "本机系统 TTS 不支持正文标签；正文保持原样，不要加标签。")
+
+            "custom" -> TagSpec(false, "自定义渠道是否支持正文标签未知；默认不要加标签，保持正文原样，风格指令按服务端需要填写。")
+
+            else -> TagSpec(false, "当前模型未知是否支持正文标签；默认不要加标签，保持正文原样。")
+        }
+    }
+
 }

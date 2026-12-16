@@ -8,13 +8,14 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.inputmethod.InputMethodManager
 import android.widget.OverScroller
+import android.widget.TextView
 import androidx.appcompat.widget.AppCompatEditText
 import kotlin.math.abs
 
 /**
  * 正文输入框（限高 + 框内滚动）：
  *  - 轻点：聚焦光标并召唤键盘（不让系统在获得焦点时自动弹键盘，避免滑动误触）；
- *  - 上下滑动：不召唤键盘；先在文本框内部滚动文字，到顶/底还有余量时带动外层页面滚动；带惯性滑动。
+ *  - 上下滑动：不召唤键盘；只滚动文本框内部文字（带惯性），不带动外层页面。
  */
 class ScrollBodyEditText @JvmOverloads constructor(
     context: Context,
@@ -40,6 +41,15 @@ class ScrollBodyEditText @JvmOverloads constructor(
 
     fun bindScrollTarget(v: View?) {
         scrollTarget = v
+    }
+
+    /** 程序写入/粘贴大段文字后：停留在文本最上方（如 123…），不自动滚到末尾 */
+    override fun setText(text: CharSequence?, type: TextView.BufferType?) {
+        super.setText(text, type)
+        if (!text.isNullOrEmpty() && text.length > 40) {
+            post { scrollTo(0, 0) }
+            postDelayed({ scrollTo(0, 0) }, 80)
+        }
     }
 
     private fun maxContentScroll(): Int {

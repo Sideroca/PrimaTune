@@ -325,6 +325,7 @@
     <string name="pfx_role">Role prompt:</string>
     <string name="pfx_provider">Current TTS vendor:</string>
     <string name="pfx_params">Parameters accepted by this vendor:</string>
+    <string name="pfx_tags">Current model inline tag syntax: </string>
     <string name="params_only_text_voice">(text and voice only)</string>
     <string name="not_specified">Not specified</string>
     <string name="pfx_extra">Additional notes:</string>
@@ -469,6 +470,7 @@
     <string name="smartfill_a_bad">⚠️ Style instruction failed: %1$s</string>
     <string name="smartfill_b_ok">✅ Emotion tags added to the text</string>
     <string name="smartfill_b_bad">⚠️ Tagging failed: %1$s</string>
+    <string name="smartfill_b_skip">— This model does not support inline tags (skipped)</string>
     <string name="smartfill_tag_none">The model returned no tagged text</string>
     <string name="smartfill_prov_switched">🔁 Provider auto-switched to match the voice: %1$s</string>
     <string name="smartfill_prov_nokey">⚠️ This voice belongs to %1$s, but no key is saved — not switched</string>

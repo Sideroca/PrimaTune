@@ -132,7 +132,15 @@ object TtsProviders {
 
     fun display(p: P): String = p.name + "    " + p.id
 
-    fun idOf(text: String): String = text.substringBefore("    ").trim()
+    /** 从下拉显示文字（名称 + 4 空格 + id）或手打文字里解析厂商 id */
+    fun idOf(text: String): String {
+        val s = text.trim()
+        val sep = "    "
+        val i = s.indexOf(sep)
+        if (i >= 0) return s.substring(i + sep.length).trim()
+        // 手打时可能是名称/简称/id：优先精确匹配名称或 id，否则原样返回（让调用方继续包含匹配）
+        return all.firstOrNull { it.id.equals(s, true) || it.name.equals(s, true) }?.id ?: s
+    }
 
     /** 该厂家的模型清单（自动补全用；接上用户手动添加的新模型） */
     fun modelsOf(providerId: String?, custom: List<String> = emptyList()): List<String> {
