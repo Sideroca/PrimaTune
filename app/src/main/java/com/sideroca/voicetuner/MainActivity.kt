@@ -1578,9 +1578,11 @@ class MainActivity : AppCompatActivity() {
                     // 安全网：必须保留原文全部字词、只是额外插入标签；
                     // 否则（例如模型只回了情绪描述/标签）一律不覆盖正文，避免生成时念错内容
                     val tagRe = Regex("""\[[^\]]{1,80}\]|（[^）]{1,80}）|\([^)]{1,80}\)|<[^>]{1,80}>""")
-                    val hasTag = tagged.isNotEmpty() && tagged != text && tagRe.containsMatchIn(tagged)
+                    val hasTag = tagged.isNotEmpty() && tagRe.containsMatchIn(tagged) &&
+                        (tagged != text || tagRe.containsMatchIn(text))
+                    // 原文里可能本来就带标签/括号：两边都剥掉标签再比对，避免误判“没保留原文”
                     val stripped = tagged.replace(tagRe, "").filterNot { it.isWhitespace() }
-                    val orig = text.filterNot { it.isWhitespace() }
+                    val orig = text.replace(tagRe, "").filterNot { it.isWhitespace() }
                     when {
                         !hasTag -> getString(R.string.smartfill_tag_none)
                         stripped != orig -> getString(R.string.smartfill_tag_none)
