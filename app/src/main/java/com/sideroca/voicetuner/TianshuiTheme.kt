@@ -295,7 +295,8 @@ class TianshuiSliceDrawable(
     private val style: TianshuiTheme.Style,
     private val selected: Boolean,
     fillAlphaPct: Int = 100,
-    override val srcRole: Int = 0
+    override val srcRole: Int = 0,
+    resOverride: Int = 0
 ) : Drawable(), K5Drawable {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bmp: Bitmap?
@@ -315,7 +316,7 @@ class TianshuiSliceDrawable(
                 else { resId = R.drawable.ts_btn_small; c = floatArrayOf(42f, 34f, 42f, 34f) }
             }
         }
-        bmp = LeatherTheme.tile(context.resources, resId)
+        bmp = LeatherTheme.tile(context.resources, if (resOverride != 0) resOverride else resId)
         caps = c
     }
 

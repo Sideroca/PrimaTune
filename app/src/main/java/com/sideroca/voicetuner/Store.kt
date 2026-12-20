@@ -24,7 +24,9 @@ data class Take(
     /** 这条记录用的模型（旧数据没有 → 空串） */
     val model: String,
     val durationMs: Long,
-    val createdAt: Long
+    val createdAt: Long,
+    /** 前端保留的多版译文（只做展示，不参与播放/合成） */
+    val translations: List<String> = emptyList()
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -41,6 +43,7 @@ data class Take(
         put("model", model)
         put("durationMs", durationMs)
         put("createdAt", createdAt)
+        if (translations.isNotEmpty()) put("translations", org.json.JSONArray(translations))
     }
 
     companion object {
@@ -58,7 +61,10 @@ data class Take(
             format = o.optString("format", "wav24"),
             model = o.optString("model", ""),
             durationMs = o.optLong("durationMs", 0),
-            createdAt = o.optLong("createdAt", 0)
+            createdAt = o.optLong("createdAt", 0),
+            translations = o.optJSONArray("translations")?.let { arr ->
+                (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() } }
+            } ?: emptyList()
         )
     }
 }

@@ -247,6 +247,8 @@ class MainActivity : AppCompatActivity() {
     private var genTextOverride: String? = null
     /** 多版本翻译：所有译版都写进「合成文本」框（每行一版）；这里留一份清单给「生成＝全部生成」用 */
     private val transVersions = mutableListOf<String>()
+    /** 本次翻译结果快照：生成记录时写进 Take.translations 供前端展开查看（不改变播放/合成） */
+    private val pendingTranslations = mutableListOf<String>()
     /** 多译版「删除即整版清掉」：最后一次删除落在的版本下标（-1 = 无） */
     private var trDelLine = -1
     /** 「情绪 / 风格指令」快速删除：单次按住删除键连续删除超过 1.8s → 整框清空 */
@@ -1275,7 +1277,11 @@ class MainActivity : AppCompatActivity() {
         val cardStroke = if (k5) c.line else 0xFFE3E6EB.toInt()
         val acc = c.acc
         card.tag = "skin:skip"
-        card.background = Skin.shapeDp(this, cardBg, cardStroke, 18f, 100, 1f)
+        if (c.art == TianshuiTheme.ID) {
+            card.background = TianshuiSliceDrawable(this, TianshuiTheme.Style.CARD, false, 100, 0, R.drawable.ts_param_card)
+        } else {
+            card.background = Skin.shapeDp(this, cardBg, cardStroke, 18f, 100, 1f)
+        }
         card.elevation = dp(10).toFloat()
         fun walk(v: View) {
             when (v) {
@@ -1562,7 +1568,7 @@ class MainActivity : AppCompatActivity() {
         etInstr = findViewById(R.id.etInstr)
         // 清空叉号：清空正文，同时清掉情绪/风格指令框（以及种子），并退出多译版模式
         btnClearText.setOnClickListener {
-            transVersions.clear(); trDelLine = -1; trHoldStart = 0L; trHoldLast = 0L
+            transVersions.clear(); pendingTranslations.clear(); trDelLine = -1; trHoldStart = 0L; trHoldLast = 0L
             etText.setText("")
             etInstr.setText("")
             if (::etSeed.isInitialized) etSeed.setText("")
@@ -1931,6 +1937,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         clearTransBlocks()
+        pendingTranslations.clear()
         tvStatus.text = getString(R.string.st_translating)
         btnTranslate.isEnabled = false
 
@@ -1948,6 +1955,8 @@ class MainActivity : AppCompatActivity() {
                         }
                         s?.let { store.trLastSource = it }
                         transVersions.clear()
+                        pendingTranslations.clear()
+                        pendingTranslations.add(out)
                         etText.setText(out)
                         tvStatus.text = getString(R.string.trans_done, t)
                     } else {
@@ -1968,6 +1977,8 @@ class MainActivity : AppCompatActivity() {
                         }
                         transVersions.clear()
                         transVersions.addAll(map.values)
+                        pendingTranslations.clear()
+                        pendingTranslations.addAll(map.values)
                         etText.setText(transVersions.joinToString("\n"))
                         tvStatus.text = getString(R.string.trans_multi_done, map.keys.joinToString(" · "))
                     }
@@ -2032,7 +2043,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (removed <= 0) return
         if (newText.isEmpty()) {                         // 整段删光
-            transVersions.clear(); trDelLine = -1; trHoldStart = 0L; trHoldLast = 0L
+            transVersions.clear(); pendingTranslations.clear(); trDelLine = -1; trHoldStart = 0L; trHoldLast = 0L
             return
         }
 
@@ -2056,7 +2067,7 @@ class MainActivity : AppCompatActivity() {
         val vs = starts[vi]
         val ve = vs + transVersions[vi].length
         if (start < vs || start + removed > ve) {         // 选中内容跨了版本/换行
-            transVersions.clear(); trDelLine = -1; trHoldStart = 0L; trHoldLast = 0L
+            transVersions.clear(); pendingTranslations.clear(); trDelLine = -1; trHoldStart = 0L; trHoldLast = 0L
             return
         }
 
@@ -2131,6 +2142,10 @@ class MainActivity : AppCompatActivity() {
                         return@ui
                     }
                     transVersions.clear()          // 整段替换 = 退出多译版模式
+                    if (translate) {
+                        pendingTranslations.clear()
+                        pendingTranslations.add(out)
+                    }
                     etText.setText(out)
                     tvStatus.text = if (translate) getString(R.string.llm_trans_done, store.trTarget) else getString(R.string.llm_polish_done)
                 } else {
@@ -3444,7 +3459,8 @@ class MainActivity : AppCompatActivity() {
             format = realFormat,
             model = req.model,
             durationMs = probeDurationMs(file),
-            createdAt = System.currentTimeMillis()
+            createdAt = System.currentTimeMillis(),
+            translations = pendingTranslations.toList()
         )
         return take
     }
@@ -4194,6 +4210,17 @@ class MainActivity : AppCompatActivity() {
         detail.visibility = View.GONE
         row.addView(detail)
 
+        // 多版译文：只在记录展开时显示，不参与播放
+        val transLine: TextView? = if (take.translations.isNotEmpty()) {
+            TextView(this).apply {
+                text = "译文：\n" + take.translations.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
+                setTextColor(cDim)
+                textSize = recScale(REC_META_BASE)
+                setPadding(0, 0, dp(12), dp(4))
+                visibility = View.GONE
+            }.also { row.addView(it) }
+        } else null
+
         if (k5) {
             // 卡片有最小高度时，把按钮行压在底部（对齐 K6 底帽里烘焙的按钮位）
             row.addView(android.widget.Space(this), LinearLayout.LayoutParams(1, 0, 1f))
@@ -4294,16 +4321,19 @@ class MainActivity : AppCompatActivity() {
                 detail.visibility = View.VISIBLE
                 detail.alpha = 0f
                 detail.animate().alpha(1f).setDuration(150).start()
+                transLine?.visibility = View.VISIBLE
             } else {
                 detail.animate().alpha(0f).setDuration(120).withEndAction {
                     detail.visibility = View.GONE
                 }.start()
+                transLine?.visibility = View.GONE
             }
         }
         title.setOnClickListener { toggleAll() }
         meta.setOnClickListener { toggleAll() }
         instrLine?.setOnClickListener { toggleAll() }
         detail.setOnClickListener { toggleAll() }
+        transLine?.setOnClickListener { toggleAll() }
         // 整张卡片都能点开/收起（原来点文字之间的空隙没反应）
         row.setOnClickListener { toggleAll() }
         bindLongPressEdit(row)

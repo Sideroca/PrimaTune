@@ -1542,16 +1542,30 @@ class SettingsActivity : AppCompatActivity() {
             d2.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(2f) }
+            // 多版译文：只在记录展开时显示，不参与播放
+            val tr2: TextView? = if (t.translations.isNotEmpty()) {
+                TextView(this).apply {
+                    text = "译文：\n" + t.translations.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
+                    setTextColor(c.dim)
+                    textSize = recScale(REC_META_BASE)
+                    visibility = View.GONE
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(2f) }
+                }.also { box.addView(it) }
+            } else null
             // 正文 / 常驻信息 / 参数行 —— 点哪边都展开收起（与首页同款）
             fun toggleAll() {
                 val ex = a.maxLines != Int.MAX_VALUE
                 a.maxLines = if (ex) Int.MAX_VALUE else 4
                 a.ellipsize = if (ex) null else android.text.TextUtils.TruncateAt.END
                 d2.visibility = if (ex) View.VISIBLE else View.GONE
+                tr2?.visibility = if (ex) View.VISIBLE else View.GONE
             }
             a.setOnClickListener { toggleAll() }
             b.setOnClickListener { toggleAll() }
             d2.setOnClickListener { toggleAll() }
+            tr2?.setOnClickListener { toggleAll() }
             box.addView(d2)
 
             val bar2 = LinearLayout(this)
