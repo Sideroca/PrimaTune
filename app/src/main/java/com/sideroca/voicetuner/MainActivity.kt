@@ -986,7 +986,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.svRoot)?.let { sv ->
             sv.setPadding(sv.paddingLeft, 0, sv.paddingRight, sv.paddingBottom)
         }
-        rootLL.background = TianshuiTheme.pageBgDrawable(this)
+        // B 方案：K23 单张固定壁纸铺在视口里（mainRoot），内容层透明，滚动时壁纸不跟着滚
+        val mainRootV = findViewById<View>(R.id.mainRoot)
+        mainRootV?.background = TianshuiTheme.pageBgDrawable(this)
+        rootLL.background = null
+        findViewById<View>(R.id.svRoot)?.background = null
         rootLL.minimumHeight = resources.displayMetrics.heightPixels
         bindLongPressEdit(rootLL)
         // K5 主题不铺用户壁纸，底图本身就是皮肤
@@ -1217,6 +1221,7 @@ class MainActivity : AppCompatActivity() {
             tvResultInfo.ellipsize = TextUtils.TruncateAt.END
             val btnScroll = cardResult.getChildAt(2) as HorizontalScrollView
             k5Lp(btnScroll, LinearLayout.LayoutParams.MATCH_PARENT, ks(110f), 0, ks(28f), 0, 0)
+            btnScroll.translationY = ks(52f).toFloat()
             btnScroll.setPadding(0, 0, 0, 0)
             val btnRow2 = btnScroll.getChildAt(0) as LinearLayout
             // K5 底部卡三个按钮在原图里的真实槽位（相对卡片左边）

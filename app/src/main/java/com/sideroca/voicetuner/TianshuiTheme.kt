@@ -120,9 +120,9 @@ object TianshuiTheme {
     fun settingsBgDrawable(ctx: Context): Drawable = TianshuiSettingsBgDrawable(ctx)
 }
 
+/** 天水碧首页固定壁纸：只用 K23 这一张，铺在视口里不随内容滚动、不接第二张图 */
 class TianshuiPageBgDrawable(context: Context) : Drawable() {
     private val bmp: Bitmap? = LeatherTheme.tile(context.resources, R.drawable.ts_page_plate)
-    private val recBmp: Bitmap? = LeatherTheme.tile(context.resources, R.drawable.ts_records_bg)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bgPaint = Paint().apply { color = TianshuiTheme.BG }
     private val src = android.graphics.Rect()
@@ -133,20 +133,16 @@ class TianshuiPageBgDrawable(context: Context) : Drawable() {
         canvas.drawRect(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), bgPaint)
         val bm = bmp ?: return
         val w = b.width().toFloat()
-        val scale = w / bm.width
-        var y = b.top.toFloat()
-        src.set(0, 0, bm.width, bm.height)
-        dst.set(b.left.toFloat(), y, b.left + w, y + bm.height * scale)
+        val h = b.height().toFloat()
+        // cover：铺满视口（K23 近似屏幕比例），多余部分上下裁掉一点
+        val scale = maxOf(w / bm.width, h / bm.height)
+        val sw = (w / scale).toInt().coerceAtMost(bm.width)
+        val sh = (h / scale).toInt().coerceAtMost(bm.height)
+        val sx = ((bm.width - sw) / 2)
+        val sy = 0
+        src.set(sx, sy, sx + sw, sy + sh)
+        dst.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
         canvas.drawBitmap(bm, src, dst, paint)
-        y += bm.height * scale
-        // 第二幅：记录页独立背景（只铺一次，不循环）
-        val rb = recBmp ?: return
-        if (y < b.bottom) {
-            val h2 = rb.height * scale
-            src.set(0, 0, rb.width, rb.height)
-            dst.set(b.left.toFloat(), y, b.left + w, y + h2)
-            canvas.drawBitmap(rb, src, dst, paint)
-        }
     }
 
     override fun setAlpha(alpha: Int) { paint.alpha = alpha }

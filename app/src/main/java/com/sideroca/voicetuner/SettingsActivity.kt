@@ -354,7 +354,8 @@ class SettingsActivity : AppCompatActivity() {
             // 天水碧设置页：不显示用户壁纸，整页铺天水碧水墨壁纸（必须在 applySlot 之后，避免被覆盖）
             wpImg?.visibility = View.GONE
             wpScrim?.visibility = View.GONE
-            findViewById<View>(R.id.settingsRoot)?.background = TianshuiTheme.settingsBgDrawable(this)
+            // 设置页也直接用参考图 K23 的固定壁纸（不再用合成/拉伸的粗糙壁纸）
+            findViewById<View>(R.id.settingsRoot)?.background = TianshuiTheme.pageBgDrawable(this)
             findViewById<View>(R.id.settingsContent)?.background = null
             findViewById<View>(R.id.pageHost)?.background = null
         }
