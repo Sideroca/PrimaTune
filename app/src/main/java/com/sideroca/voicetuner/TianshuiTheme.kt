@@ -307,13 +307,12 @@ class TianshuiSliceDrawable(
         val resId: Int
         val c: FloatArray
         when (style) {
-            TianshuiTheme.Style.PRIMARY -> { resId = R.drawable.ts_btn_primary; c = floatArrayOf(110f, 54f, 110f, 54f) }
-            TianshuiTheme.Style.INPUT -> { resId = R.drawable.ts_input; c = floatArrayOf(78f, 48f, 78f, 48f) }
-            TianshuiTheme.Style.CARD, TianshuiTheme.Style.ROW, TianshuiTheme.Style.BG ->
-                { resId = R.drawable.ts_card; c = floatArrayOf(88f, 88f, 88f, 88f) }
+            TianshuiTheme.Style.PRIMARY -> { resId = R.drawable.ts_btn_primary; c = floatArrayOf(72f, 36f, 72f, 36f) }
+            TianshuiTheme.Style.INPUT, TianshuiTheme.Style.CARD, TianshuiTheme.Style.ROW, TianshuiTheme.Style.BG ->
+                { resId = R.drawable.ts_input; c = floatArrayOf(64f, 42f, 64f, 42f) }
             TianshuiTheme.Style.BTN, TianshuiTheme.Style.CHIP -> {
-                if (selected) { resId = R.drawable.ts_btn_primary; c = floatArrayOf(100f, 48f, 100f, 48f) }
-                else { resId = R.drawable.ts_btn_small; c = floatArrayOf(42f, 34f, 42f, 34f) }
+                if (selected) { resId = R.drawable.ts_btn_primary; c = floatArrayOf(72f, 36f, 72f, 36f) }
+                else { resId = R.drawable.ts_btn_small; c = floatArrayOf(52f, 38f, 52f, 38f) }
             }
         }
         bmp = LeatherTheme.tile(context.resources, if (resOverride != 0) resOverride else resId)

@@ -368,7 +368,7 @@ class MainActivity : AppCompatActivity() {
             // 文本框最大高度：内容再长，也只长到「生成按钮底边仍在屏幕内（离底部 12dp）」为止；超出后框内滚动
             fun applyTextMaxHeight() {
                 if (!insetsReady || maxHeightSet) return
-                if (k5PlateMode) {
+                if (k5PlateMode || tsPlateMode) {
                     (etTextV as? android.widget.TextView)?.maxHeight = Int.MAX_VALUE
                     maxHeightSet = true
                     return
@@ -397,8 +397,9 @@ class MainActivity : AppCompatActivity() {
             androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainRoot) { _, insets ->
                 val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
                 bottomInset = bars.bottom
-                val k5Plate = Store(this@MainActivity).themeId == LeatherTheme.ID
-                // K5 整图主题：内容从屏幕最顶端开始（皮革底板盖到状态栏后面，滚动时状态栏和皮肤一起动）
+                val k5Plate = Store(this@MainActivity).themeId == LeatherTheme.ID ||
+                        Store(this@MainActivity).themeId == TianshuiTheme.ID
+                // 整图主题（K5/天水碧）：内容从屏幕最顶端开始，底图盖到状态栏后面
                 scrollRoot.setPadding(0, if (k5Plate) 0 else bars.top, 0, bars.bottom)
                 overlayV.setPadding(0, bars.top, 0, bars.bottom)
                 insetsReady = true
