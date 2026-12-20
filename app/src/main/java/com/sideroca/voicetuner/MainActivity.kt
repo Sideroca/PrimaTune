@@ -1243,6 +1243,36 @@ class MainActivity : AppCompatActivity() {
                 if (v === btnShare) v.setPadding(ks(14f), 0, 0, 0)
             }
         }
+
+        // ── 本地记录：整块玻璃面板 + 原生记录卡（K22 天水碧风格）
+        val histHeaderRow = llHistoryTitle.parent as LinearLayout
+        val histCard = histHeaderRow.parent as LinearLayout
+        k5Lp(histCard, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, ks(75f), ks(24f), ks(53f), 0)
+        histCard.setPadding(0, 0, 0, 0)
+        histCard.background = TianshuiSliceDrawable(this, TianshuiTheme.Style.CARD, false, 100)
+        histCard.tag = "bg:keep"
+        k5Lp(histHeaderRow, LinearLayout.LayoutParams.MATCH_PARENT, ks(150f), 0, 0, 0, 0)
+        histHeaderRow.setPadding(ks(50f), 0, ks(40f), 0)
+        histHeaderRow.gravity = Gravity.CENTER_VERTICAL
+        histHeaderRow.background = null
+        histHeaderRow.tag = "bg:keep"
+        tvHistoryTitle.text = "本地记录"
+        tvHistoryTitle.textSize = 15f
+        tvHistoryTitle.setTextColor(0xFF33454F.toInt())
+        tvHistoryTitle.setPadding(0, 0, 0, 0)
+        findViewById<ImageView>(R.id.btnVoiceFilter)?.setColorFilter(0xFF33454F.toInt())
+        k5Lp(btnClearHistory, ks(170f), ks(96f), 0, 0, 0, 0)
+        btnClearHistory.background = null
+        btnClearHistory.tag = "bg:keep"
+        btnClearHistory.text = "清空"
+        btnClearHistory.textSize = 13f
+        btnClearHistory.includeFontPadding = false
+        btnClearHistory.setTextColor(0xFF33454F.toInt())
+        btnClearHistory.setPadding(0, 0, 0, 0)
+        btnClearHistory.gravity = Gravity.CENTER
+        btnClearHistory.minWidth = 0; btnClearHistory.minHeight = 0
+        llHistory.setPadding(ks(50f), ks(10f), ks(32f), ks(45f))
+        k5Lp(llHistory, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0)
     }
 
     private fun ensureK5EditBall() {
@@ -4123,6 +4153,13 @@ class MainActivity : AppCompatActivity() {
             row.setPadding(ks(70f), ks(6f), ks(36f), (ks(58f) - dp(16)).coerceAtLeast(0))
             row.minimumHeight = ks(390f)
             rlp.topMargin = 0
+        } else if (tsPlateMode) {
+            row.background = TianshuiSliceDrawable(this, TianshuiTheme.Style.CARD, false, 100)
+            row.tag = "bg:keep"
+            row.clipChildren = false
+            row.setPadding(ks(64f), ks(14f), ks(40f), ks(24f))
+            row.minimumHeight = ks(420f)
+            rlp.topMargin = if (::llHistory.isInitialized && llHistory.childCount > 0) ks(16f) else ks(8f)
         } else {
             row.background = ContextCompat.getDrawable(this, R.drawable.bg_row)
             Skin.setRole(row, "row")

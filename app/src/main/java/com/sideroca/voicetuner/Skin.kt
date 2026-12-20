@@ -134,11 +134,12 @@ object Skin {
             return
         }
         if (c.art == TianshuiTheme.ID) {
-            a.window.setBackgroundDrawable(ColorDrawable(TianshuiTheme.BG))
+            // 状态栏/导航栏后面也要露出天水碧水墨壁纸（不是纯色）
+            a.window.setBackgroundDrawable(TianshuiTheme.pageBgDrawable(a))
             @Suppress("DEPRECATION")
             run {
                 a.window.statusBarColor = Color.TRANSPARENT
-                a.window.navigationBarColor = TianshuiTheme.BG
+                a.window.navigationBarColor = Color.TRANSPARENT
             }
             val ic = WindowInsetsControllerCompat(a.window, a.window.decorView)
             ic.isAppearanceLightStatusBars = true
