@@ -27,8 +27,8 @@
     <string name="rec_empty">No records yet</string>
     <string name="rec_unknown">Unknown</string>
     <string name="rec_sec">%.1f s</string>
-    <string name="rec_meta">%1$s · %2$s · %3$s · %4$s · %5$d words</string>
-    <string name="rec_detail">Speed %1$s · Pitch %2$s · Volume %3$d · Model %4$s · 🎲 %5$d</string>
+    <string name="rec_meta">%1$s｜%2$s\n%3$s｜Duration %4$s｜%5$d words</string>
+    <string name="rec_detail">Speed %1$s｜Pitch %2$s｜Volume %3$d\nModel %4$s｜🎲 %5$d</string>
     <string name="rec_instr">Mood / instruction: %1$s</string>
     <string name="rec_play">▶ Play</string>
     <string name="rec_download">Download</string>
@@ -61,7 +61,7 @@
     <string name="st_done">✅ Done</string>
     <string name="st_cancelled">Cancelled</string>
     <string name="st_failed">❌ %1$s</string>
-    <string name="result_info">%1$s · %2$s · Speed %3$s · Pitch %4$s · Volume %5$d · 🎲 %6$d · %7$s</string>
+    <string name="result_info">%1$s｜%2$s｜Duration %7$s\nSpeed %3$s｜Pitch %4$s｜Volume %5$d｜🎲 %6$d</string>
     <string name="keys_hint">Enter keys in Settings → Models → Speech (the home page no longer has key fields)</string>
     <string name="dur_fmt">%.1f sec</string>
     <string name="toast_fail">Synthesis failed: %1$s</string>
@@ -259,6 +259,7 @@
     <string name="ind_silver">Silver Gray</string>
     <string name="cat_modern">Modern Classics 18</string>
     <string name="cat_chinese">🏮 Chinese Traditional Colors 46</string>
+    <string name="cat_art">Special</string>
     <string name="cat_attrs">Wallpaper Attributes</string>
     <string name="icon_style_default">Chip</string>
     <string name="icon_style_purple">Violet</string>
@@ -514,4 +515,5 @@
     <string name="fav_stale_ok">Clean</string>
     <string name="fav_stale_done">Cleaned %1$d stale favorites</string>
     <string name="toast_ai_stale">The text changed while waiting; the result did not overwrite your input.</string>
+    <string name="seed_rerolled">🎲 Seed rerolled: %1$d</string>
 </resources>

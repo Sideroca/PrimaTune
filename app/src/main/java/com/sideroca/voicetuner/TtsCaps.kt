@@ -207,4 +207,17 @@ object TtsCaps {
         }
     }
 
+    /**
+     * 各 (厂商, 模型) 的种子可用范围（null = 不支持）。
+     * 百炼 CosyVoice / Qwen-Audio：官方 [0, 65535]；ElevenLabs：官方 integer [0, 4294967295]；
+     * Fish / 自定义：按现有实测/透传保留 [0, 65535]。
+     */
+    fun seedRange(providerId: String?, modelId: String?): LongRange? {
+        if (!TtsModels.supports(providerId, modelId, SEED)) return null
+        return when (providerId) {
+            "elevenlabs" -> 0L..4294967295L
+            else -> 0L..65535L
+        }
+    }
+
 }

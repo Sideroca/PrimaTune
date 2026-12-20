@@ -19,7 +19,7 @@ data class Take(
     val rate: Double,
     val pitch: Double,
     val volume: Int,
-    val seed: Int,
+    val seed: Long,
     val format: String,
     /** 这条记录用的模型（旧数据没有 → 空串） */
     val model: String,
@@ -54,7 +54,7 @@ data class Take(
             rate = o.optDouble("rate", 1.0),
             pitch = o.optDouble("pitch", 1.0),
             volume = o.optInt("volume", 50),
-            seed = o.optInt("seed", 0),
+            seed = o.optLong("seed", 0L),
             format = o.optString("format", "wav24"),
             model = o.optString("model", ""),
             durationMs = o.optLong("durationMs", 0),
@@ -688,7 +688,7 @@ class Store(context: Context) {
                         id = f.nameWithoutExtension, fileName = f.name,
                         voiceName = "（恢复）", voiceId = "",
                         text = "（原文缺失·从音频文件恢复）", instruction = "",
-                        rate = 1.0, pitch = 1.0, volume = 50, seed = 0,
+                        rate = 1.0, pitch = 1.0, volume = 50, seed = 0L,
                         format = if (ext == "wav") "wav24" else "mp3",
                         model = "", durationMs = 0, createdAt = f.lastModified()
                     )

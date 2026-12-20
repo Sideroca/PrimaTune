@@ -27,8 +27,8 @@
     <string name="rec_empty">暂无记录</string>
     <string name="rec_unknown">未知</string>
     <string name="rec_sec">%.1f 秒</string>
-    <string name="rec_meta">%1$s · %2$s · %3$s · 时长 %4$s · %5$d 字</string>
-    <string name="rec_detail">语速 %1$s · 音调 %2$s · 音量 %3$d · 模型 %4$s · 🎲 %5$d</string>
+    <string name="rec_meta">%1$s｜%2$s\n%3$s｜时长 %4$s｜%5$d 字</string>
+    <string name="rec_detail">语速 %1$s｜音调 %2$s｜音量 %3$d\n模型 %4$s｜🎲 %5$d</string>
     <string name="rec_instr">情绪/指令：%1$s</string>
     <string name="rec_play">▶ 播放</string>
     <string name="rec_download">下载</string>
@@ -61,7 +61,7 @@
     <string name="st_done">✅ 完成</string>
     <string name="st_cancelled">已取消</string>
     <string name="st_failed">❌ %1$s</string>
-    <string name="result_info">%1$s · %2$s · 语速 %3$s · 音调 %4$s · 音量 %5$d · 🎲 %6$d · 时长 %7$s</string>
+    <string name="result_info">%1$s｜%2$s｜时长 %7$s\n语速 %3$s｜音调 %4$s｜音量 %5$d｜🎲 %6$d</string>
     <string name="keys_hint">密钥在「设置 → 模型 → 语音」里填（主页不再放密钥框）</string>
     <string name="dur_fmt">%.1f 秒</string>
     <string name="toast_fail">合成失败：%1$s</string>
@@ -138,7 +138,7 @@
     <string name="label_api_key">API 密钥（sk-ws-…；仅存本机，改完即生效）</string>
     <string name="hint_api_key">sk-ws-…（点一下可看用过的密钥）</string>
     <string name="hint_model">模型 ID（如 cosyvoice-v3.5-plus）</string>
-    <string name="btn_add_model">＋ 添加模型…</string>
+    <string name="btn_add_model">添加模型</string>
     <string name="model_add_title">添加模型（%1$s）</string>
     <string name="model_add_note">添加到「%1$s」的模型下拉列表；以后公司出新模型可直接加进来，不用等软件更新。</string>
     <string name="model_add_hint">新模型 ID（如 cosyvoice-v4）</string>
@@ -259,6 +259,7 @@
     <string name="ind_silver">银白灰</string>
     <string name="cat_modern">现代经典 18</string>
     <string name="cat_chinese">🏮 中国传统色 46</string>
+    <string name="cat_art">独立</string>
     <string name="cat_attrs">壁纸属性</string>
     <string name="icon_style_default">芯片</string>
     <string name="icon_style_purple">紫罗兰</string>
@@ -514,4 +515,5 @@
     <string name="fav_stale_ok">清理</string>
     <string name="fav_stale_done">已清理 %1$d 个失效收藏</string>
     <string name="toast_ai_stale">文本在等待期间已修改，本次结果未覆盖当前输入</string>
+    <string name="seed_rerolled">🎲 已重新随机种子：%1$d</string>
 </resources>

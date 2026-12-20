@@ -43,6 +43,13 @@ class PressButton @JvmOverloads constructor(
     private var faceColor = 0xE6FFE0D2.toInt()
     private var strokeColor = 0xFFFFFFFF.toInt()
     private var inkColor = 0xFF7C3A2F.toInt()
+    private var customBg: android.graphics.drawable.Drawable? = null
+
+    /** 独立主题（天水碧）直接贴参考图素材做的按钮背景 */
+    fun setCustomBackground(d: android.graphics.drawable.Drawable?) {
+        customBg = d
+        invalidate()
+    }
 
     private val rect = RectF()
 
@@ -77,6 +84,20 @@ class PressButton @JvmOverloads constructor(
         val off = press * sinkPx
         val r = radiusDp * density
         rect.set(0f, off, w, h + off)
+
+        val bg = customBg
+        if (bg != null) {
+            bg.setBounds(rect.left.toInt(), rect.top.toInt(), rect.right.toInt(), rect.bottom.toInt())
+            bg.draw(canvas)
+            if (press > 0.01f) {
+                inner.color = ((press * 0.28f * 255).toInt() shl 24) or 0x00504030
+                canvas.drawRoundRect(rect, r, r, inner)
+            }
+            txt.color = inkColor
+            val cy2 = rect.centerY() - (txt.descent() + txt.ascent()) / 2f
+            canvas.drawText(label, rect.centerX(), cy2, txt)
+            return
+        }
 
         // 投影（elev > 0 才画；纯描边质感 = 0）
         if (elevDp > 0f) {

@@ -27,8 +27,8 @@
     <string name="rec_empty">記録はまだありません</string>
     <string name="rec_unknown">不明</string>
     <string name="rec_sec">%.1f 秒</string>
-    <string name="rec_meta">%1$s · %2$s · %3$s · %4$s · %5$d 字</string>
-    <string name="rec_detail">速度 %1$s · ピッチ %2$s · 音量 %3$d · モデル %4$s · 🎲 %5$d</string>
+    <string name="rec_meta">%1$s｜%2$s\n%3$s｜%4$s｜%5$d 字</string>
+    <string name="rec_detail">速度 %1$s｜ピッチ %2$s｜音量 %3$d\nモデル %4$s｜🎲 %5$d</string>
     <string name="rec_instr">感情 / 指示：%1$s</string>
     <string name="rec_play">▶ 再生</string>
     <string name="rec_download">ダウンロード</string>
@@ -61,7 +61,7 @@
     <string name="st_done">✅ 完了</string>
     <string name="st_cancelled">キャンセルしました</string>
     <string name="st_failed">❌ %1$s</string>
-    <string name="result_info">%1$s · %2$s · 速度 %3$s · ピッチ %4$s · 音量 %5$d · 🎲 %6$d · %7$s</string>
+    <string name="result_info">%1$s｜%2$s｜%7$s\n速度 %3$s｜ピッチ %4$s｜音量 %5$d｜🎲 %6$d</string>
     <string name="keys_hint">キーは「設定 → モデル → 音声」で入力します（ホームページにキー欄はありません）</string>
     <string name="dur_fmt">%.1f 秒</string>
     <string name="toast_fail">合成に失敗しました：%1$s</string>
@@ -259,6 +259,7 @@
     <string name="ind_silver">シルバーグレー</string>
     <string name="cat_modern">モダンクラシック 18</string>
     <string name="cat_chinese">🏮 中国伝統色 46</string>
+    <string name="cat_art">スペシャル</string>
     <string name="cat_attrs">壁紙属性</string>
     <string name="icon_style_default">チップ</string>
     <string name="icon_style_purple">紫</string>
@@ -514,4 +515,5 @@
     <string name="fav_stale_ok">整理</string>
     <string name="fav_stale_done">無効なお気に入りを %1$d 件整理しました</string>
     <string name="toast_ai_stale">待機中にテキストが変更されたため、結果で現在の入力を上書きしませんでした。</string>
+    <string name="seed_rerolled">🎲 シードを再抽選：%1$d</string>
 </resources>

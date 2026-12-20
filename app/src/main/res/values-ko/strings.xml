@@ -27,8 +27,8 @@
     <string name="rec_empty">기록이 아직 없습니다</string>
     <string name="rec_unknown">알 수 없음</string>
     <string name="rec_sec">%.1f초</string>
-    <string name="rec_meta">%1$s · %2$s · %3$s · %4$s · %5$d자</string>
-    <string name="rec_detail">속도 %1$s · 피치 %2$s · 볼륨 %3$d · 모델 %4$s · 🎲 %5$d</string>
+    <string name="rec_meta">%1$s｜%2$s\n%3$s｜%4$s｜%5$d자</string>
+    <string name="rec_detail">속도 %1$s｜피치 %2$s｜볼륨 %3$d\n모델 %4$s｜🎲 %5$d</string>
     <string name="rec_instr">감정/지시: %1$s</string>
     <string name="rec_play">▶ 재생</string>
     <string name="rec_download">다운로드</string>
@@ -61,7 +61,7 @@
     <string name="st_done">✅ 완료</string>
     <string name="st_cancelled">취소됨</string>
     <string name="st_failed">❌ %1$s</string>
-    <string name="result_info">%1$s · %2$s · 속도 %3$s · 피치 %4$s · 볼륨 %5$d · 🎲 %6$d · %7$s</string>
+    <string name="result_info">%1$s｜%2$s｜%7$s\n속도 %3$s｜피치 %4$s｜볼륨 %5$d｜🎲 %6$d</string>
     <string name="keys_hint">키는 \'설정 → 모델 → 음성\'에서 입력합니다(홈 페이지에는 더 이상 키 입력란이 없습니다)</string>
     <string name="dur_fmt">%.1f초</string>
     <string name="toast_fail">합성 실패: %1$s</string>
@@ -259,6 +259,7 @@
     <string name="ind_silver">실버 그레이</string>
     <string name="cat_modern">모던 클래식 18</string>
     <string name="cat_chinese">🏮 중국 전통색 46</string>
+    <string name="cat_art">스페셜</string>
     <string name="cat_attrs">배경 속성</string>
     <string name="icon_style_default">칩</string>
     <string name="icon_style_purple">바이올렛</string>
@@ -514,4 +515,5 @@
     <string name="fav_stale_ok">정리</string>
     <string name="fav_stale_done">유효하지 않은 즐겨찾기 %1$d개를 정리했습니다</string>
     <string name="toast_ai_stale">대기 중 텍스트가 변경되어 결과가 현재 입력을 덮어쓰지 않았습니다.</string>
+    <string name="seed_rerolled">🎲 시드 재추첨: %1$d</string>
 </resources>

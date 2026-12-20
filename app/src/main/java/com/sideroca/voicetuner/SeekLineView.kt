@@ -24,6 +24,8 @@ class SeekLineView @JvmOverloads constructor(
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private var barColor = 0xFF2E8FFF.toInt()
     private var fraction = 0f
+    /** K5/K6：即使进度为 0 也画一条淡轨道，避免播放键按下后看不到进度条 */
+    var showTrack = false
 
     var onSeek: ((Float) -> Unit)? = null
     /** 用户正在按住/拖动：此时音乐进度回调不要覆盖手指位置 */
@@ -52,10 +54,16 @@ class SeekLineView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         if (width <= 0 || height <= 0) return
+        val top = barTop.coerceAtMost((height - barHeight).coerceAtLeast(0f))
+        if (showTrack) {
+            paint.color = barColor
+            paint.alpha = 70
+            canvas.drawRect(0f, top, width.toFloat(), top + barHeight, paint)
+            paint.alpha = 255
+        }
         val w = width * fraction
         if (w <= 0f) return
         paint.color = barColor
-        val top = barTop.coerceAtMost((height - barHeight).coerceAtLeast(0f))
         canvas.drawRect(0f, top, w, top + barHeight, paint)
     }
 

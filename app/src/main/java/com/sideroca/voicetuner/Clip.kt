@@ -18,21 +18,21 @@ object Clip {
     /** 字符数上限（UTF-16 约 200KB，远低于 Binder 的 ~1MB 上限） */
     private const val MAX_CHARS = 100_000
 
-    /** 返回 true = 已写入剪贴板。超长会截断并提示。 */
-    fun copy(ctx: Context, text: String, label: String = ""): Boolean {
+    /** 返回 true = 已写入剪贴板。超长会截断并提示；[showToast]=false 时静默复制。 */
+    fun copy(ctx: Context, text: String, label: String = "", showToast: Boolean = true): Boolean {
         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
         val tooLong = text.length > MAX_CHARS
         val payload = if (tooLong) text.substring(0, MAX_CHARS) else text
         return try {
             cm.setPrimaryClip(ClipData.newPlainText(label, payload))
-            Toast.makeText(
+            if (showToast) Toast.makeText(
                 ctx,
                 if (tooLong) "内容过长，已复制前 " + MAX_CHARS + " 字" else "已复制",
                 Toast.LENGTH_SHORT
             ).show()
             true
         } catch (e: Throwable) {
-            Toast.makeText(ctx, "复制失败：内容过大", Toast.LENGTH_SHORT).show()
+            if (showToast) Toast.makeText(ctx, "复制失败：内容过大", Toast.LENGTH_SHORT).show()
             false
         }
     }

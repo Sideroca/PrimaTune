@@ -21,6 +21,7 @@ import android.provider.OpenableColumns
 import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.util.Base64
 import android.view.Gravity
@@ -34,6 +35,7 @@ import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -84,6 +86,15 @@ class MainActivity : AppCompatActivity() {
 
     /** 当前厂商**实际可选**的格式（按 TtsProviders.formats 过滤后的子集）——下拉与生成都用它 */
     private var fmtList: List<Fmt> = formats
+    private var lastChipTheme: String? = null
+    private var k5PlateMode = false
+    private var tsPlateMode = false
+    private var lastLayoutKey: String? = null
+    private var k5StatusWrap: FrameLayout? = null
+    private var scopeEditSession: ScopeEditSession? = null
+    private var k5EditBall: K5EditBall? = null
+    private var genShakeAnim: android.animation.ValueAnimator? = null
+    private val pauseBadges = java.util.WeakHashMap<View, android.graphics.drawable.Drawable>()
 
     private val instrChips = listOf(
         InstrChip("温柔", "语气温柔治愈，语速偏慢，像在轻声安慰"),
@@ -284,6 +295,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStatus: TextView
     private lateinit var cardResult: LinearLayout
     private lateinit var tvResultInfo: TextView
+    private lateinit var btnResultSeed: android.view.View
     private lateinit var btnPlay: TextView
     private lateinit var btnShare: TextView
     private lateinit var btnExport: TextView
@@ -354,6 +366,11 @@ class MainActivity : AppCompatActivity() {
             // 文本框最大高度：内容再长，也只长到「生成按钮底边仍在屏幕内（离底部 12dp）」为止；超出后框内滚动
             fun applyTextMaxHeight() {
                 if (!insetsReady || maxHeightSet) return
+                if (k5PlateMode) {
+                    (etTextV as? android.widget.TextView)?.maxHeight = Int.MAX_VALUE
+                    maxHeightSet = true
+                    return
+                }
                 val rootH = mainRoot.height
                 if (rootH <= 0 || etTextV.height <= 0 || genV.height <= 0) {
                     mainRoot.post { applyTextMaxHeight() }
@@ -378,7 +395,9 @@ class MainActivity : AppCompatActivity() {
             androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainRoot) { _, insets ->
                 val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
                 bottomInset = bars.bottom
-                scrollRoot.setPadding(0, bars.top, 0, bars.bottom)
+                val k5Plate = Store(this@MainActivity).themeId == LeatherTheme.ID
+                // K5 整图主题：内容从屏幕最顶端开始（皮革底板盖到状态栏后面，滚动时状态栏和皮肤一起动）
+                scrollRoot.setPadding(0, if (k5Plate) 0 else bars.top, 0, bars.bottom)
                 overlayV.setPadding(0, bars.top, 0, bars.bottom)
                 insetsReady = true
                 mainRoot.post { applyTextMaxHeight() }
@@ -390,6 +409,8 @@ class MainActivity : AppCompatActivity() {
         // 卡片顶距只由卡片自己的 paddingTop 决定（把"卡片里第一个元素"的上边距清零，避免两者叠加）
         LayoutFix.flattenCardFirstTop(window.decorView, dp(8))
         store = Store(this)
+        k5PlateMode = store.themeId == LeatherTheme.ID
+        tsPlateMode = store.themeId == TianshuiTheme.ID
         store.hidePresetVoicesOnce()          // 预设音色默认隐藏（一次性）
         customVoices.addAll(store.loadCustomVoices())
         hiddenVoices.addAll(store.hiddenVoices)
@@ -446,6 +467,10 @@ class MainActivity : AppCompatActivity() {
         mark("onResume 开始")
         applyLook()
         mark("applyLook 之后（整树换肤 + 壁纸）")
+        // 通用自由编辑保存的偏移/文字（按视图树路径）在进入页面后补应用一遍
+        findViewById<View>(android.R.id.content)?.let { c ->
+            c.post { FreeUiEdit.applyAll(c) }
+        }
         // 用户 2026-10-10：闹钟正响时打开 App → **立刻停止响铃**。
         // （以前 App 里没有任何地方能停，划掉最近任务也停不掉，只能干等——体验最差的那个 bug）
         runCatching { AlarmService.stopIfRinging(this) }
@@ -462,8 +487,15 @@ class MainActivity : AppCompatActivity() {
                 toast(getString(R.string.toast_backfill_done))
             }
         }
-        // 设置页改过「默认 model」且用户没在高级参数里手改过 → 同步过来（不覆盖用户输入）
-        if (!modelTouched) setModelField(store.lastModel)
+        // 与设置页保持同一个事实源：厂商 / 模型 / 格式都以 Store 为准同步回来
+        syncProviderField()
+        updateModelAdapter(force = true)
+        rebuildFormats()
+        if (TtsProviders.modelIdOf(etModel.text?.toString().orEmpty()) != store.lastModel) {
+            setModelField(store.lastModel)
+        } else {
+            modelTouched = false
+        }
         val ek = effectiveKey()
         if (etApiKey.text.toString() != ek) etApiKey.setText(ek)
         (etApiKey as? android.widget.AutoCompleteTextView)?.setAdapter(ContainsAdapter(this, keyHistory()))
@@ -541,6 +573,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyLook() {
         val c = Skin.colors(this)
+        val k5Now = c.art == LeatherTheme.ID
+        val layoutNow = when (store.themeId) {
+            LeatherTheme.ID -> "k5"
+            TianshuiTheme.ID -> "ts"
+            else -> "std"
+        }
+        val prevLayout = lastLayoutKey
+        if (prevLayout != null && prevLayout != layoutNow) {
+            lastLayoutKey = layoutNow
+            recreate()
+            return
+        }
+        lastLayoutKey = layoutNow
         Skin.applyWindow(this, c)
         Skin.apply(window.decorView, c)
         // 状态栏透明：壁纸铺到状态栏后面；无壁纸时露出的窗口底色 = 主题底色
@@ -566,7 +611,11 @@ class MainActivity : AppCompatActivity() {
         val pal = Palettes.byId(store.themeId)
         val bR = (pal?.btnRadius ?: 12).toFloat()
         // 「生成」主行动按钮：提亮提纯实色 + 按"白字线"配的字色（未列入的配色回退给 Skin 照常处理）
-        if (dv != null) {
+        if (c.art == LeatherTheme.ID) {
+            btnGenerate.background = LeatherDrawable(this, LeatherTheme.Style.PRIMARY, 14f, 100, false, R.drawable.bg_btn_primary)
+            btnGenerate.tag = "bg:keep"
+            btnGenerate.setTextColor(0xFFF5EEE2.toInt())
+        } else if (dv != null) {
             btnGenerate.background = genButtonBg(dv.gen, bR)
             btnGenerate.tag = "bg:keep"
             // 「生成」字色**统一白字**（用户 2026-10-05：绿/金系原先用主题近黑，觉得不好看；已看过预览）
@@ -590,6 +639,624 @@ class MainActivity : AppCompatActivity() {
         btnTranslate.tag = "bg:keep"
         syncTransEngineUi()      // 「翻译方式」那行：显示当前实际走哪家（LLM / 免费接口）
         styleParamsCardWhite()   // 白卡自管配色（Skin 会跳过这棵子树）
+        if (k5Now) applyK5PlateLayout()
+        else if (store.themeId == TianshuiTheme.ID) applyTianshuiPlateLayout()
+        else removeK5EditBall()
+        if (::llChips.isInitialized && lastChipTheme != store.themeId) renderChips()
+    }
+
+    private fun k5Lp(
+        v: View?, w: Int? = null, h: Int? = null,
+        l: Int? = null, t: Int? = null, r: Int? = null, b: Int? = null
+    ) {
+        v ?: return
+        val lp = v.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        if (w != null) lp.width = w
+        if (h != null) lp.height = h
+        if (l != null) lp.leftMargin = l
+        if (t != null) lp.topMargin = t
+        if (r != null) lp.rightMargin = r
+        if (b != null) lp.bottomMargin = b
+        v.layoutParams = lp
+    }
+
+    /**
+     * K5/K6 专用布局（整图不切）：
+     *  - 上半页 K5 原图当底板，原生透明控件按 K5 空白槽位精确叠上去；
+     *  - 本地记录用 K6 记录卡做纵向九宫格，高度随内容/展开收起变化；
+     *  - 独立主题不做外语适配，固定中文短标签。
+     */
+    private fun applyK5PlateLayout() {
+        val sw = resources.displayMetrics.widthPixels
+        val scale = sw / 1373f
+        fun ks(v: Float): Int = (v * scale).toInt()
+        val rootLL = findViewById<LinearLayout>(R.id.llRoot) ?: return
+        rootLL.setPadding(0, 0, 0, 0)
+        findViewById<View>(R.id.svRoot)?.let { sv ->
+            sv.setPadding(sv.paddingLeft, 0, sv.paddingRight, sv.paddingBottom)
+        }
+        rootLL.background = K5PageBgDrawable(this)
+        rootLL.minimumHeight = resources.displayMetrics.heightPixels
+        bindLongPressEdit(rootLL)
+        // K5 主题不铺用户壁纸，底图本身就是皮肤
+        findViewById<View>(R.id.wpImg)?.visibility = View.GONE
+        findViewById<View>(R.id.wpScrim)?.visibility = View.GONE
+
+        // ── 顶部：K5 图上已经画了品牌字，原生只保留“设置”按钮的透明点击区
+        val header = btnSettings.parent as LinearLayout
+        k5Lp(header, LinearLayout.LayoutParams.MATCH_PARENT, ks(394f), 0, 0, 0, 0)
+        header.setPadding(0, 0, 0, 0)
+        header.gravity = Gravity.TOP
+        header.getChildAt(0)?.visibility = View.INVISIBLE
+        k5Lp(btnSettings, ks(229f), ks(142f), null, ks(227f), ks(30f), null)
+        btnSettings.background = null
+        btnSettings.tag = "bg:keep"
+        btnSettings.text = "设置"
+        btnSettings.textSize = 13f
+        btnSettings.setTextColor(0xFFF2E9DD.toInt())
+        btnSettings.setPadding(0, 0, 0, 0)
+        btnSettings.gravity = Gravity.CENTER
+        btnSettings.includeFontPadding = false
+        btnSettings.minWidth = 0; btnSettings.minHeight = 0
+
+        // ── 主输入卡（K5 外卡区域 y 394..1883）
+        val cardTop = findViewById<LinearLayout>(R.id.cardTop)
+        k5Lp(cardTop, ks(1280f), ks(1489f), ks(53f), 0, ks(40f), 0)
+        cardTop.setPadding(0, 0, 0, 0)
+        cardTop.background = null
+        cardTop.tag = "bg:keep"
+
+        // 音色行（高 246，按钮落在 y=443..543）
+        val voiceRow = llVoice.parent as LinearLayout
+        k5Lp(voiceRow, LinearLayout.LayoutParams.MATCH_PARENT, ks(246f), 0, 0, 0, 0)
+        voiceRow.setPadding(0, ks(49f), 0, 0)
+        voiceRow.gravity = Gravity.TOP
+        // 宽度交给 fitVoiceWidth（按最长音色名算固定宽度），这样名字长短不影响三角位置
+        k5Lp(llVoice, null, ks(100f), 0, 0, 0, 0)
+        llVoice.setPadding(ks(45f), 0, 0, 0)
+        llVoice.gravity = Gravity.CENTER_VERTICAL
+        val tvVoiceV = findViewById<TextView>(R.id.tvVoice)
+        // 音色文字/箭头的权重布局沿用 64 套配色：文字占主权重，三角固定在右侧
+        k5Lp(tvVoiceV, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0)
+        (tvVoiceV.layoutParams as? LinearLayout.LayoutParams)?.let {
+            it.weight = 1f; tvVoiceV.layoutParams = it
+        }
+        tvVoiceV.textSize = 17.2f
+        tvVoiceV.setTextColor(0xFFF2E9DD.toInt())
+        tvVoiceV.setPadding(0, 0, 0, 0)
+        findViewById<View>(R.id.tvVoiceNote)?.visibility = View.GONE
+        for (i in 0 until llVoice.childCount) {
+            val ch = llVoice.getChildAt(i)
+            if (ch is android.widget.Space) { ch.visibility = View.VISIBLE }
+        }
+        val arrowV = findViewById<View>(R.id.ivVoiceArrow)
+        k5Lp(arrowV, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0)
+        K5Calib.bind(this, arrowV, "voice_arrow")
+        k5Lp(btnCreateVoice, ks(287f), ks(100f), 0, 0, ks(68f), 0)
+        btnCreateVoice.text = "＋ 建音色"
+        btnCreateVoice.textSize = 12.4f
+        btnCreateVoice.setTextColor(0xFFF2E9DD.toInt())
+        btnCreateVoice.background = null
+        btnCreateVoice.tag = "bg:keep"
+        btnCreateVoice.setPadding(0, 0, 0, 0)
+        btnCreateVoice.gravity = Gravity.CENTER
+        btnCreateVoice.minWidth = 0; btnCreateVoice.minHeight = 0
+
+        // 正文输入框（K5 大文本框区域）
+        val tbFrame = etText.parent as View
+        k5Lp(tbFrame, ks(1172f), ks(698f), ks(45f), 0, ks(63f), 0)
+        tbFrame.background = null
+        k5Lp(etText, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT, 0, 0, 0, 0)
+        etText.background = null
+        etText.tag = "bg:keep"
+        etText.setPadding(ks(40f), ks(36f), ks(90f), ks(36f))
+        etText.textSize = 15.2f
+        etText.setTextColor(0xFFF2E9DD.toInt())
+        etText.setHintTextColor(0xFF9C8E80.toInt())
+        etText.maxHeight = Int.MAX_VALUE
+        btnClearText.background = null
+        btnClearText.tag = "bg:keep"
+        btnClearText.setTextColor(0xFFD8C8B7.toInt())
+        btnClearText.textSize = 12f
+
+        // 角色提示词 + 情绪/风格指令 + 润/译
+        val opRow = btnRole.parent as LinearLayout
+        k5Lp(opRow, ks(1172f), ks(120f), ks(45f), ks(18f), ks(63f), 0)
+        opRow.gravity = Gravity.CENTER_VERTICAL
+        opRow.setPadding(0, 0, 0, 0)
+        k5Lp(btnRole, ks(318f), ks(120f), 0, 0, 0, 0)
+        btnRole.text = "角色提示词"
+        btnRole.textSize = 12.4f
+        btnRole.setTextColor(0xFFF0E5D6.toInt())
+        btnRole.background = null
+        btnRole.tag = "bg:keep"
+        btnRole.setPadding(0, 0, 0, 0)
+        btnRole.gravity = Gravity.CENTER
+        btnRole.minWidth = 0; btnRole.minHeight = 0
+        if (opRow.childCount >= 4) {
+            val labelV = opRow.getChildAt(1) as TextView
+            (labelV.layoutParams as? LinearLayout.LayoutParams)?.let {
+                it.width = 0; it.weight = 1f; it.leftMargin = ks(24f); it.marginStart = ks(24f)
+                labelV.layoutParams = it
+            }
+            labelV.text = "情绪 / 风格指令（≤128 字）"
+            labelV.textSize = 12.4f
+            labelV.setTextColor(0xFFCFC0AF.toInt())
+            labelV.gravity = Gravity.CENTER_VERTICAL
+            labelV.maxLines = 1
+            labelV.ellipsize = TextUtils.TruncateAt.END
+            for (j in 2..3) {
+                val t = opRow.getChildAt(j) as TextView
+                // 「润」「译」沿用 64 套配色的 36×30dp 布局，只换颜色
+                k5Lp(t, dp(36), dp(30), 0, 0, 0, 0)
+                t.setPadding(0, 0, 0, 0)
+                t.background = null
+                t.tag = "bg:keep"
+                t.textSize = 11f
+                t.setTextColor(0xFFCFC0AF.toInt())
+                t.gravity = Gravity.CENTER
+            }
+        }
+
+        // 情绪指令输入框
+        k5Lp(etInstr, ks(1172f), ks(205f), ks(45f), ks(18f), ks(63f), 0)
+        etInstr.background = null
+        etInstr.tag = "bg:keep"
+        etInstr.setPadding(ks(42f), ks(36f), ks(42f), ks(36f))
+        etInstr.textSize = 14.2f
+        etInstr.setTextColor(0xFFE6D8C7.toInt())
+        etInstr.setHintTextColor(0xFF9C8E80.toInt())
+
+        // 芯片横滑容器（高度 130）
+        val chipScroll = llChips.parent as View
+        k5Lp(chipScroll, LinearLayout.LayoutParams.MATCH_PARENT, ks(130f), 0, ks(14f), 0, 0)
+        chipScroll.setPadding(0, 0, 0, 0)
+        k5Lp(llChips, LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT, 0, 0, 0, 0)
+        llChips.setPadding(0, 0, 0, 0)
+
+        // ── 智能填参 + 生成（actionDock）
+        val dock = findViewById<LinearLayout>(R.id.actionDock)
+        k5Lp(dock, LinearLayout.LayoutParams.MATCH_PARENT, ks(388f), 0, ks(17f), 0, 0)
+        dock.setPadding(0, 0, 0, 0)
+        k5Lp(btnSmartFill, ks(1280f), ks(156f), ks(53f), 0, 0, 0)
+        btnSmartFill.text = "✦ 智能填参（自动对齐厂商 · 风格指令 · 情感标签）"
+        btnSmartFill.textSize = 13f
+        btnSmartFill.setTextColor(0xFFF2E9DD.toInt())
+        btnSmartFill.background = null
+        btnSmartFill.tag = "bg:keep"
+        btnSmartFill.setPadding(0, 0, 0, 0)
+        btnSmartFill.gravity = Gravity.CENTER
+        btnSmartFill.minWidth = 0; btnSmartFill.minHeight = 0
+        k5Lp(btnGenerate, ks(1256f), ks(212f), ks(58f), ks(20f), 0, 0)
+        btnGenerate.text = "生成"
+        btnGenerate.textSize = 18f
+        btnGenerate.setTextColor(0xFFF5EEE2.toInt())
+        btnGenerate.background = null
+        btnGenerate.tag = "bg:keep"
+        btnGenerate.setPadding(0, 0, 0, 0)
+        btnGenerate.gravity = Gravity.CENTER
+        btnGenerate.minWidth = 0; btnGenerate.minHeight = 0
+        K5Calib.bindText(this, btnSmartFill, "smartfill", "✦ 智能填参（自动对齐厂商 · 风格指令 · 情感标签）")
+        K5Calib.bindText(this, btnGenerate, "gen_btn", "生成")
+
+        // 取消 / 状态条：放进生成按钮与结果卡之间的 116px 空隙，避免挤压版面
+        if (k5StatusWrap == null) {
+            val wrap = FrameLayout(this)
+            (btnCancel.parent as? ViewGroup)?.removeView(btnCancel)
+            (tvStatus.parent as? ViewGroup)?.removeView(tvStatus)
+            val clp = FrameLayout.LayoutParams(ks(170f), ks(64f), Gravity.TOP or Gravity.END)
+            clp.rightMargin = ks(53f); clp.topMargin = ks(10f)
+            wrap.addView(btnCancel, clp)
+            val slp = FrameLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ks(70f))
+            slp.leftMargin = ks(53f); slp.rightMargin = ks(53f); slp.topMargin = ks(12f)
+            wrap.addView(tvStatus, slp)
+            val idx = rootLL.indexOfChild(dock) + 1
+            rootLL.addView(wrap, idx, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ks(116f)))
+            k5StatusWrap = wrap
+            btnCancel.background = null
+            btnCancel.tag = "bg:keep"
+            btnCancel.text = ""     // K5 不显示「取消」两字，保留右侧透明点击热区用于取消
+            btnCancel.contentDescription = "取消"
+            btnCancel.textSize = 12.5f
+            btnCancel.setTextColor(0xFFE2C186.toInt())
+            btnCancel.setPadding(0, 0, 0, 0)
+            btnCancel.gravity = Gravity.CENTER
+            btnCancel.minWidth = 0; btnCancel.minHeight = 0
+            tvStatus.setTextColor(0xFFCFC0AF.toInt())
+            tvStatus.textSize = 12.2f
+            tvStatus.maxLines = 1
+            tvStatus.ellipsize = TextUtils.TruncateAt.END
+            tvStatus.setSingleLine(true)
+            tvStatus.setPadding(0, 0, 0, 0)
+            tvStatus.gravity = Gravity.CENTER_VERTICAL
+            K5Calib.bind(this, tvStatus, "status")
+        }
+
+        // ── K5 底部那张 3 按钮卡 = “本次结果”卡
+        cardResult.visibility = View.VISIBLE
+        k5Lp(cardResult, ks(1283f), ks(450f), ks(52f), 0, ks(38f), 0)
+        cardResult.setPadding(0, 0, 0, 0)
+        cardResult.background = null
+        cardResult.tag = "bg:keep"
+        if (cardResult.childCount >= 3) {
+            val resLabel = cardResult.getChildAt(0) as TextView
+            k5Lp(resLabel, ViewGroup.LayoutParams.WRAP_CONTENT, ks(70f), ks(80f), ks(40f), 0, 0)
+            resLabel.text = "本次结果"
+            resLabel.textSize = 12.5f
+            resLabel.includeFontPadding = false
+            resLabel.setTextColor(0xFFCFC0AF.toInt())
+            resLabel.setPadding(0, 0, 0, 0)
+            resLabel.gravity = Gravity.CENTER_VERTICAL
+            resLabel.background = null
+            K5Calib.bindText(this, resLabel, "res_label", "本次结果")
+            val infoWrap = cardResult.getChildAt(1) as View
+            k5Lp(infoWrap, LinearLayout.LayoutParams.MATCH_PARENT, ks(130f), ks(80f), ks(10f), ks(80f), 0)
+            k5Lp(tvResultInfo, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT, 0, 0, 0, 0)
+            tvResultInfo.textSize = 13.5f
+            tvResultInfo.setTextColor(0xFFF2E9DD.toInt())
+            tvResultInfo.setPadding(0, 0, 0, 0)
+            tvResultInfo.maxLines = 2
+            tvResultInfo.ellipsize = TextUtils.TruncateAt.END
+            K5Calib.bind(this, tvResultInfo, "res_info")
+            val btnScroll = cardResult.getChildAt(2) as HorizontalScrollView
+            k5Lp(btnScroll, LinearLayout.LayoutParams.MATCH_PARENT, ks(110f), 0, ks(28f), 0, 0)
+            btnScroll.setPadding(0, 0, 0, 0)
+            val btnRow2 = btnScroll.getChildAt(0) as LinearLayout
+            // K5 底部卡三个按钮在原图里的真实槽位（相对卡片左边）
+            val slots = listOf(
+                Triple(btnPlay, "播放", floatArrayOf(56f, 242f)),
+                Triple(btnShare, "分享", floatArrayOf(43f, 191f)),
+                Triple(btnExport, "下载", floatArrayOf(34f, 171f))
+            )
+            for ((v, label, wh) in slots) {
+                val lp = LinearLayout.LayoutParams(ks(wh[1]), ks(110f))
+                lp.leftMargin = ks(wh[0])
+                v.layoutParams = lp
+                v.text = label
+                v.textSize = 11.5f
+                v.setTextColor(0xFFF2E9DD.toInt())
+                v.background = null
+                v.tag = "bg:keep"
+                v.setPadding(0, 0, 0, 0)
+                v.gravity = Gravity.CENTER
+                v.isSingleLine = true
+                v.includeFontPadding = false
+                v.minWidth = 0; v.minHeight = 0
+                if (v === btnPlay) v.setPadding(ks(70f), 0, 0, 0)
+                if (v === btnShare) v.setPadding(ks(14f), 0, 0, 0)
+                when (v) {
+                    btnPlay -> K5Calib.bindText(this, v, "res_btn_play", label)
+                    btnShare -> K5Calib.bindText(this, v, "res_btn_share", label)
+                    btnExport -> K5Calib.bindText(this, v, "res_btn_down", label)
+                }
+            }
+        }
+
+        // ── 本地记录：标题行 + K6 记录卡
+        val histHeaderRow = llHistoryTitle.parent as LinearLayout
+        val histCard = histHeaderRow.parent as LinearLayout
+        // K6 外框顶部条（含右上角清空按钮）作为本地记录标题栏
+        k5Lp(histCard, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, ks(56f), ks(24f), ks(55f), 0)
+        histCard.setPadding(0, 0, 0, 0)
+        histCard.background = K6FrameDrawable(this)
+        histCard.tag = "bg:keep"
+        k5Lp(histHeaderRow, LinearLayout.LayoutParams.MATCH_PARENT, ks(147f), 0, 0, 0, 0)
+        histHeaderRow.setPadding(ks(42f), 0, ks(35f), 0)
+        histHeaderRow.gravity = Gravity.CENTER_VERTICAL
+        histHeaderRow.tag = "bg:keep"
+        histHeaderRow.background = null
+        tvHistoryTitle.text = "本地记录"
+        tvHistoryTitle.textSize = 15f
+        tvHistoryTitle.setTextColor(0xFFF2E9DD.toInt())
+        tvHistoryTitle.setPadding(0, 0, 0, 0)
+        findViewById<ImageView>(R.id.btnVoiceFilter)?.setColorFilter(0xFFF2E9DD.toInt())
+        K5Calib.bindText(this, tvHistoryTitle, "rec_title", "本地记录")
+        findViewById<ImageView>(R.id.btnVoiceFilter)?.let { K5Calib.bind(this, it, "rec_title") }
+        // 与 K6 头图里烘焙的按钮槽精确对齐：x 1050..1227、y 22..120（框宽 1262）
+        k5Lp(btnClearHistory, ks(177f), ks(98f), 0, 0, 0, 0)
+        K5Calib.bindText(this, btnClearHistory, "rec_clear", "清空", 0f, -2.5f)
+        btnClearHistory.background = null
+        btnClearHistory.tag = "bg:keep"
+        btnClearHistory.text = "清空"
+        btnClearHistory.textSize = 13f
+        btnClearHistory.includeFontPadding = false
+        btnClearHistory.setTextColor(0xFFF2E9DD.toInt())
+        btnClearHistory.setPadding(0, 0, 0, 0)
+        btnClearHistory.gravity = Gravity.CENTER
+        btnClearHistory.minWidth = 0; btnClearHistory.minHeight = 0
+        llHistory.setPadding(ks(13.5f), 0, ks(13.5f), ks(58f))
+        k5Lp(llHistory, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0)
+
+        // 页脚
+        val footer = rootLL.getChildAt(rootLL.childCount - 1) as? TextView
+        footer?.setTextColor(0xFF4A3E35.toInt())
+        footer?.textSize = 11f
+        k5Lp(footer, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 0, ks(30f), 0, ks(40f))
+    }
+
+    private fun applyTianshuiPlateLayout() {
+        val sw = resources.displayMetrics.widthPixels
+        val scale = sw / 1373f
+        fun ks(v: Float): Int = (v * scale).toInt()
+        val rootLL = findViewById<LinearLayout>(R.id.llRoot) ?: return
+        rootLL.setPadding(0, 0, 0, 0)
+        findViewById<View>(R.id.svRoot)?.let { sv ->
+            sv.setPadding(sv.paddingLeft, 0, sv.paddingRight, sv.paddingBottom)
+        }
+        rootLL.background = TianshuiTheme.pageBgDrawable(this)
+        rootLL.minimumHeight = resources.displayMetrics.heightPixels
+        bindLongPressEdit(rootLL)
+        // K5 主题不铺用户壁纸，底图本身就是皮肤
+        findViewById<View>(R.id.wpImg)?.visibility = View.GONE
+        findViewById<View>(R.id.wpScrim)?.visibility = View.GONE
+
+        // ── 顶部：K23 底图没有品牌字，恢复原生「玲珑调音 / Prima Tune」叠在左上角
+        val header = btnSettings.parent as LinearLayout
+        k5Lp(header, LinearLayout.LayoutParams.MATCH_PARENT, ks(394f), 0, 0, 0, 0)
+        header.setPadding(0, 0, 0, 0)
+        header.gravity = Gravity.TOP
+        val brand = header.getChildAt(0) as? LinearLayout
+        brand?.visibility = View.VISIBLE
+        brand?.setPadding(ks(145f), ks(195f), 0, 0)
+        (brand?.getChildAt(0) as? ImageView)?.visibility = View.GONE
+        val brandTexts = brand?.getChildAt(1) as? LinearLayout
+        (brandTexts?.getChildAt(0) as? TextView)?.apply {
+            setTextColor(0xFF33454F.toInt())
+            textSize = 20f
+        }
+        (brandTexts?.getChildAt(1) as? TextView)?.apply {
+            setTextColor(0xFF5E7585.toInt())
+            textSize = 11f
+        }
+        k5Lp(btnSettings, ks(229f), ks(142f), null, ks(227f), ks(30f), null)
+        btnSettings.background = null
+        btnSettings.tag = "bg:keep"
+        btnSettings.text = "设置"
+        btnSettings.textSize = 13f
+        btnSettings.setTextColor(0xFF33454F.toInt())
+        btnSettings.setPadding(0, 0, 0, 0)
+        btnSettings.gravity = Gravity.CENTER
+        btnSettings.includeFontPadding = false
+        btnSettings.minWidth = 0; btnSettings.minHeight = 0
+
+        // ── 主输入卡（K5 外卡区域 y 394..1883）
+        val cardTop = findViewById<LinearLayout>(R.id.cardTop)
+        k5Lp(cardTop, ks(1280f), ks(1489f), ks(53f), 0, ks(40f), 0)
+        cardTop.setPadding(0, 0, 0, 0)
+        cardTop.background = null
+        cardTop.tag = "bg:keep"
+
+        // 音色行（高 246，按钮落在 y=443..543）
+        val voiceRow = llVoice.parent as LinearLayout
+        k5Lp(voiceRow, LinearLayout.LayoutParams.MATCH_PARENT, ks(246f), 0, 0, 0, 0)
+        voiceRow.setPadding(0, ks(49f), 0, 0)
+        voiceRow.gravity = Gravity.TOP
+        // 宽度交给 fitVoiceWidth（按最长音色名算固定宽度），这样名字长短不影响三角位置
+        k5Lp(llVoice, null, ks(100f), 0, 0, 0, 0)
+        llVoice.setPadding(ks(45f), 0, 0, 0)
+        llVoice.gravity = Gravity.CENTER_VERTICAL
+        val tvVoiceV = findViewById<TextView>(R.id.tvVoice)
+        // 音色文字/箭头的权重布局沿用 64 套配色：文字占主权重，三角固定在右侧
+        k5Lp(tvVoiceV, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0)
+        (tvVoiceV.layoutParams as? LinearLayout.LayoutParams)?.let {
+            it.weight = 1f; tvVoiceV.layoutParams = it
+        }
+        tvVoiceV.textSize = 17.2f
+        tvVoiceV.setTextColor(0xFF33454F.toInt())
+        tvVoiceV.setPadding(0, 0, 0, 0)
+        findViewById<View>(R.id.tvVoiceNote)?.visibility = View.GONE
+        for (i in 0 until llVoice.childCount) {
+            val ch = llVoice.getChildAt(i)
+            if (ch is android.widget.Space) { ch.visibility = View.VISIBLE }
+        }
+        val arrowV = findViewById<View>(R.id.ivVoiceArrow)
+        k5Lp(arrowV, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0)
+        k5Lp(btnCreateVoice, ks(287f), ks(100f), 0, 0, ks(68f), 0)
+        btnCreateVoice.text = "＋ 建音色"
+        btnCreateVoice.textSize = 12.4f
+        btnCreateVoice.setTextColor(0xFF33454F.toInt())
+        btnCreateVoice.background = null
+        btnCreateVoice.tag = "bg:keep"
+        btnCreateVoice.setPadding(0, 0, 0, 0)
+        btnCreateVoice.gravity = Gravity.CENTER
+        btnCreateVoice.minWidth = 0; btnCreateVoice.minHeight = 0
+
+        // 正文输入框（K5 大文本框区域）
+        val tbFrame = etText.parent as View
+        k5Lp(tbFrame, ks(1172f), ks(698f), ks(45f), 0, ks(63f), 0)
+        tbFrame.background = null
+        k5Lp(etText, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT, 0, 0, 0, 0)
+        etText.background = null
+        etText.tag = "bg:keep"
+        etText.setPadding(ks(40f), ks(36f), ks(90f), ks(36f))
+        etText.textSize = 15.2f
+        etText.setTextColor(0xFF33454F.toInt())
+        etText.setHintTextColor(0xFF8CA5AE.toInt())
+        etText.maxHeight = Int.MAX_VALUE
+        btnClearText.background = null
+        btnClearText.tag = "bg:keep"
+        btnClearText.setTextColor(0xFF5E7585.toInt())
+        btnClearText.textSize = 12f
+
+        // 角色提示词 + 情绪/风格指令 + 润/译
+        val opRow = btnRole.parent as LinearLayout
+        k5Lp(opRow, ks(1172f), ks(120f), ks(45f), ks(18f), ks(63f), 0)
+        opRow.gravity = Gravity.CENTER_VERTICAL
+        opRow.setPadding(0, 0, 0, 0)
+        k5Lp(btnRole, ks(318f), ks(120f), 0, 0, 0, 0)
+        btnRole.text = "角色提示词"
+        btnRole.textSize = 12.4f
+        btnRole.setTextColor(0xFF33454F.toInt())
+        btnRole.background = null
+        btnRole.tag = "bg:keep"
+        btnRole.setPadding(0, 0, 0, 0)
+        btnRole.gravity = Gravity.CENTER
+        btnRole.minWidth = 0; btnRole.minHeight = 0
+        if (opRow.childCount >= 4) {
+            val labelV = opRow.getChildAt(1) as TextView
+            (labelV.layoutParams as? LinearLayout.LayoutParams)?.let {
+                it.width = 0; it.weight = 1f; it.leftMargin = ks(24f); it.marginStart = ks(24f)
+                labelV.layoutParams = it
+            }
+            labelV.text = "情绪 / 风格指令（≤128 字）"
+            labelV.textSize = 12.4f
+            labelV.setTextColor(0xFF5E7585.toInt())
+            labelV.gravity = Gravity.CENTER_VERTICAL
+            labelV.maxLines = 1
+            labelV.ellipsize = TextUtils.TruncateAt.END
+            for (j in 2..3) {
+                val t = opRow.getChildAt(j) as TextView
+                // 「润」「译」沿用 64 套配色的 36×30dp 布局，只换颜色
+                k5Lp(t, dp(36), dp(30), 0, 0, 0, 0)
+                t.setPadding(0, 0, 0, 0)
+                t.background = null
+                t.tag = "bg:keep"
+                t.textSize = 11f
+                t.setTextColor(0xFF5E7585.toInt())
+                t.gravity = Gravity.CENTER
+            }
+        }
+
+        // 情绪指令输入框
+        k5Lp(etInstr, ks(1172f), ks(205f), ks(45f), ks(18f), ks(63f), 0)
+        etInstr.background = null
+        etInstr.tag = "bg:keep"
+        etInstr.setPadding(ks(42f), ks(36f), ks(42f), ks(36f))
+        etInstr.textSize = 14.2f
+        etInstr.setTextColor(0xFF33454F.toInt())
+        etInstr.setHintTextColor(0xFF8CA5AE.toInt())
+
+        // 芯片横滑容器（高度 130）
+        val chipScroll = llChips.parent as View
+        k5Lp(chipScroll, LinearLayout.LayoutParams.MATCH_PARENT, ks(130f), 0, ks(14f), 0, 0)
+        chipScroll.setPadding(0, 0, 0, 0)
+        k5Lp(llChips, LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT, 0, 0, 0, 0)
+        llChips.setPadding(0, 0, 0, 0)
+
+        // ── 智能填参 + 生成（actionDock）
+        val dock = findViewById<LinearLayout>(R.id.actionDock)
+        k5Lp(dock, LinearLayout.LayoutParams.MATCH_PARENT, ks(388f), 0, ks(17f), 0, 0)
+        dock.setPadding(0, 0, 0, 0)
+        k5Lp(btnSmartFill, ks(1280f), ks(156f), ks(53f), 0, 0, 0)
+        btnSmartFill.text = "✦ 智能填参（自动对齐厂商 · 风格指令 · 情感标签）"
+        btnSmartFill.textSize = 13f
+        btnSmartFill.setTextColor(0xFF33454F.toInt())
+        btnSmartFill.background = null
+        btnSmartFill.tag = "bg:keep"
+        btnSmartFill.setPadding(0, 0, 0, 0)
+        btnSmartFill.gravity = Gravity.CENTER
+        btnSmartFill.minWidth = 0; btnSmartFill.minHeight = 0
+        k5Lp(btnGenerate, ks(1256f), ks(212f), ks(58f), ks(20f), 0, 0)
+        btnGenerate.text = "生成"
+        btnGenerate.textSize = 18f
+        btnGenerate.setTextColor(0xFFF8FDFD.toInt())
+        btnGenerate.background = null
+        btnGenerate.tag = "bg:keep"
+        btnGenerate.setPadding(0, 0, 0, 0)
+        btnGenerate.gravity = Gravity.CENTER
+        btnGenerate.minWidth = 0; btnGenerate.minHeight = 0
+
+        // 取消 / 状态条：放进生成按钮与结果卡之间的 116px 空隙，避免挤压版面
+        if (k5StatusWrap == null) {
+            val wrap = FrameLayout(this)
+            (btnCancel.parent as? ViewGroup)?.removeView(btnCancel)
+            (tvStatus.parent as? ViewGroup)?.removeView(tvStatus)
+            val clp = FrameLayout.LayoutParams(ks(170f), ks(64f), Gravity.TOP or Gravity.END)
+            clp.rightMargin = ks(53f); clp.topMargin = ks(10f)
+            wrap.addView(btnCancel, clp)
+            val slp = FrameLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ks(70f))
+            slp.leftMargin = ks(53f); slp.rightMargin = ks(53f); slp.topMargin = ks(12f)
+            wrap.addView(tvStatus, slp)
+            val idx = rootLL.indexOfChild(dock) + 1
+            rootLL.addView(wrap, idx, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ks(116f)))
+            k5StatusWrap = wrap
+            btnCancel.background = null
+            btnCancel.tag = "bg:keep"
+            btnCancel.text = ""     // K5 不显示「取消」两字，保留右侧透明点击热区用于取消
+            btnCancel.contentDescription = "取消"
+            btnCancel.textSize = 12.5f
+            btnCancel.setTextColor(0xFF5AA4AE.toInt())
+            btnCancel.setPadding(0, 0, 0, 0)
+            btnCancel.gravity = Gravity.CENTER
+            btnCancel.minWidth = 0; btnCancel.minHeight = 0
+            tvStatus.setTextColor(0xFF5E7585.toInt())
+            tvStatus.textSize = 12.2f
+            tvStatus.maxLines = 1
+            tvStatus.ellipsize = TextUtils.TruncateAt.END
+            tvStatus.setSingleLine(true)
+            tvStatus.setPadding(0, 0, 0, 0)
+            tvStatus.gravity = Gravity.CENTER_VERTICAL
+        }
+
+        // ── K5 底部那张 3 按钮卡 = “本次结果”卡
+        cardResult.visibility = View.VISIBLE
+        k5Lp(cardResult, ks(1283f), ks(450f), ks(52f), 0, ks(38f), 0)
+        cardResult.setPadding(0, 0, 0, 0)
+        cardResult.background = null
+        cardResult.tag = "bg:keep"
+        if (cardResult.childCount >= 3) {
+            val resLabel = cardResult.getChildAt(0) as TextView
+            k5Lp(resLabel, ViewGroup.LayoutParams.WRAP_CONTENT, ks(70f), ks(80f), ks(40f), 0, 0)
+            resLabel.text = "本次结果"
+            resLabel.textSize = 12.5f
+            resLabel.includeFontPadding = false
+            resLabel.setTextColor(0xFF5E7585.toInt())
+            resLabel.setPadding(0, 0, 0, 0)
+            resLabel.gravity = Gravity.CENTER_VERTICAL
+            resLabel.background = null
+            val infoWrap = cardResult.getChildAt(1) as View
+            k5Lp(infoWrap, LinearLayout.LayoutParams.MATCH_PARENT, ks(130f), ks(80f), ks(10f), ks(80f), 0)
+            k5Lp(tvResultInfo, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT, 0, 0, 0, 0)
+            tvResultInfo.textSize = 13.5f
+            tvResultInfo.setTextColor(0xFF33454F.toInt())
+            tvResultInfo.setPadding(0, 0, 0, 0)
+            tvResultInfo.maxLines = 2
+            tvResultInfo.ellipsize = TextUtils.TruncateAt.END
+            val btnScroll = cardResult.getChildAt(2) as HorizontalScrollView
+            k5Lp(btnScroll, LinearLayout.LayoutParams.MATCH_PARENT, ks(110f), 0, ks(28f), 0, 0)
+            btnScroll.setPadding(0, 0, 0, 0)
+            val btnRow2 = btnScroll.getChildAt(0) as LinearLayout
+            // K5 底部卡三个按钮在原图里的真实槽位（相对卡片左边）
+            val slots = listOf(
+                Triple(btnPlay, "播放", floatArrayOf(56f, 242f)),
+                Triple(btnShare, "分享", floatArrayOf(43f, 191f)),
+                Triple(btnExport, "下载", floatArrayOf(34f, 171f))
+            )
+            for ((v, label, wh) in slots) {
+                val lp = LinearLayout.LayoutParams(ks(wh[1]), ks(110f))
+                lp.leftMargin = ks(wh[0])
+                v.layoutParams = lp
+                v.text = label
+                v.textSize = 11.5f
+                v.setTextColor(0xFF33454F.toInt())
+                v.background = null
+                v.tag = "bg:keep"
+                v.setPadding(0, 0, 0, 0)
+                v.gravity = Gravity.CENTER
+                v.isSingleLine = true
+                v.includeFontPadding = false
+                v.minWidth = 0; v.minHeight = 0
+                if (v === btnPlay) v.setPadding(ks(70f), 0, 0, 0)
+                if (v === btnShare) v.setPadding(ks(14f), 0, 0, 0)
+            }
+        }
+    }
+
+    private fun ensureK5EditBall() {
+        if (k5EditBall != null) return
+        val content = findViewById<ViewGroup>(android.R.id.content) ?: return
+        val size = dp(44)
+        val ball = K5EditBall(this)
+        ball.contentDescription = "打开界面编辑"
+        ball.onTap = { startScopeEdit() }
+        content.addView(ball, FrameLayout.LayoutParams(size, size))
+        k5EditBall = ball
+        ball.post { ball.restorePosition() }
+    }
+
+    private fun removeK5EditBall() {
+        k5EditBall?.let { b -> (b.parent as? ViewGroup)?.removeView(b) }
+        k5EditBall = null
     }
 
     /** 参数浮卡固定白底 + 深色字（不跟主题换色；Skin 用 tag=skin:skip 跳过这棵子树） */
@@ -597,15 +1264,18 @@ class MainActivity : AppCompatActivity() {
         if (!::cardParams.isInitialized) return
         val card = cardParams
         val c = Skin.colors(this)
-        val dark = 0xFF1F2329.toInt()
-        val sub = 0xFF5F6673.toInt()
-        val hint = 0xFF9AA1AC.toInt()
-        val inputBg = 0xFFF5F6F8.toInt()
-        val line = 0xFFDCE0E6.toInt()
-        val btnBg = 0xFFEEF0F3.toInt()
+        val k5 = c.art == LeatherTheme.ID
+        val dark = if (k5) c.txt else 0xFF1F2329.toInt()
+        val sub = if (k5) c.dim else 0xFF5F6673.toInt()
+        val hint = if (k5) c.hint else 0xFF9AA1AC.toInt()
+        val inputBg = if (k5) c.card2 else 0xFFF5F6F8.toInt()
+        val line = if (k5) c.line else 0xFFDCE0E6.toInt()
+        val btnBg = if (k5) c.card2 else 0xFFEEF0F3.toInt()
+        val cardBg = if (k5) c.card else 0xFFFFFFFF.toInt()
+        val cardStroke = if (k5) c.line else 0xFFE3E6EB.toInt()
         val acc = c.acc
         card.tag = "skin:skip"
-        card.background = Skin.shapeDp(this, 0xFFFFFFFF.toInt(), 0xFFE3E6EB.toInt(), 18f, 100, 1f)
+        card.background = Skin.shapeDp(this, cardBg, cardStroke, 18f, 100, 1f)
         card.elevation = dp(10).toFloat()
         fun walk(v: View) {
             when (v) {
@@ -621,7 +1291,7 @@ class MainActivity : AppCompatActivity() {
                 is Spinner -> {
                     v.background = Skin.shapeDp(this, inputBg, line, 10f, 100, 1f)
                     v.tag = "bg:keep"
-                    v.setPopupBackgroundDrawable(Skin.shapeDp(this, 0xFFFFFFFF.toInt(), line, 12f, 100, 1f))
+                    v.setPopupBackgroundDrawable(Skin.shapeDp(this, cardBg, line, 12f, 100, 1f))
                 }
                 is AutoCompleteTextView -> {
                     v.setTextColor(dark)
@@ -993,7 +1663,16 @@ class MainActivity : AppCompatActivity() {
         etModel = findViewById(R.id.etModel)
         // 记录用户是否手改过 model（onResume 时据此决定要不要用 store 覆盖，避免丢输入）
         etModel.addTextChangedListener(object : TextWatcher {
-            override fun afterTextChanged(s: Editable?) { if (!suppressModelWatch) modelTouched = true }
+            override fun afterTextChanged(s: Editable?) {
+                if (!suppressModelWatch) {
+                    modelTouched = true
+                    if (::store.isInitialized && ::etModel.isInitialized) {
+                        val mid = TtsProviders.modelIdOf(s?.toString().orEmpty())
+                        if (mid.isNotBlank() && store.lastModel != mid) store.lastModel = mid
+                    }
+                }
+                if (::store.isInitialized && ::etModel.isInitialized) syncGatedControls()
+            }
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
         })
@@ -1022,6 +1701,14 @@ class MainActivity : AppCompatActivity() {
         })
         cardResult = findViewById(R.id.cardResult)
         tvResultInfo = findViewById(R.id.tvResultInfo)
+        btnResultSeed = findViewById(R.id.btnResultSeed)
+        btnResultSeed.setOnClickListener {
+            val r = currentSeedRange() ?: return@setOnClickListener
+            val ns = r.random()
+            if (::etSeed.isInitialized) etSeed.setText(ns.toString())
+            tvStatus.text = getString(R.string.seed_rerolled, ns)
+        }
+        tvResultInfo.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionResultDiceButton() }
         btnPlay = findViewById(R.id.btnPlay)
         btnShare = findViewById(R.id.btnShare)
         btnExport = findViewById(R.id.btnExport)
@@ -1930,7 +2617,8 @@ class MainActivity : AppCompatActivity() {
         val sub = formats.filter { it.key in sup }.ifEmpty { formats }
         val keep = fmtList.getOrNull(spFormat.selectedItemPosition)?.key
         fmtList = sub
-        spFormat.adapter = ThemedSpinnerAdapter(this, sub.map { it.label }, fixedInk = 0xFF1F2329.toInt())
+        val fmtInk = if (k5PlateMode) Skin.colors(this).txt else 0xFF1F2329.toInt()
+        spFormat.adapter = ThemedSpinnerAdapter(this, sub.map { it.label }, fixedInk = fmtInk)
         val idx = sub.indexOfFirst { it.key == keep }.let { if (it >= 0) it else 0 }
         spFormat.setSelection(idx)
     }
@@ -1992,13 +2680,19 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
  openCreateVoice() }
-        btnDice.setOnClickListener { etSeed.setText((0..65535).random().toString()) }
+        btnDice.setOnClickListener {
+            val r = currentSeedRange() ?: return@setOnClickListener
+            etSeed.setText(r.random().toString())
+        }
         tvAdvanced.setOnClickListener {
             val show = llAdvanced.visibility != View.VISIBLE
             setAdvanced(show, animate = true)
             store.advExpanded = show
         }
-        btnGenerate.setOnClickListener { startGenerateAll() }
+        btnGenerate.setOnClickListener {
+            playGenerateShake()
+            startGenerateAll()
+        }
         btnCancel.setOnClickListener {
             if (busy) {
                 generateCall?.cancel()
@@ -2012,7 +2706,26 @@ class MainActivity : AppCompatActivity() {
         btnExport.setOnClickListener { currentTake?.let { exportTake(it) } }
         btnClearHistory.setOnClickListener { confirmClearHistory() }
         llHistoryTitle.setOnClickListener { showVoiceFilterPopup() }
+        bindLongPressEdit(llHistoryTitle)
         etLangHints.setOnClickListener { openLangPicker() }
+    }
+
+    /** 「生成」点击反馈：像 PressButton 一样被挤压一下再回弹（80ms 压下 + Overshoot 回弹） */
+    private fun playGenerateShake() {
+        if (!::btnGenerate.isInitialized) return
+        btnGenerate.animate().cancel()
+        btnGenerate.animate()
+            .scaleX(0.88f).scaleY(0.88f)
+            .setDuration(80)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .withEndAction {
+                btnGenerate.animate()
+                    .scaleX(1f).scaleY(1f)
+                    .setDuration(190)
+                    .setInterpolator(android.view.animation.OvershootInterpolator(1.6f))
+                    .start()
+            }
+            .start()
     }
 
     /** 只刷新三根滑条的数字标签（不碰 progress、不换肤 → 不会和拖动打架） */
@@ -2120,14 +2833,31 @@ class MainActivity : AppCompatActivity() {
         dlg.show()
     }
 
+
+    /** 当前 (厂商, 模型) 的种子范围；null = 当前模型不支持种子 */
+    private fun currentSeedRange(): LongRange? {
+        val m = TtsProviders.modelIdOf(etModel.text?.toString().orEmpty().trim()).ifBlank { store.lastModel }
+        return TtsCaps.seedRange(store.providerId, m)
+    }
+
+    /** 按当前厂商+模型刷新参数置灰（不支持的参数置灰且不可点） */
+    private fun syncGatedControls() {
+        val m = if (::etModel.isInitialized) TtsProviders.modelIdOf(etModel.text?.toString().orEmpty().trim()).ifBlank { store.lastModel } else store.lastModel
+        gatedControls.forEach { (id, param) ->
+            val ok = TtsModels.supports(store.providerId, m, param)
+            findViewById<View>(id)?.apply { isEnabled = ok; alpha = if (ok) 1f else 0.4f }
+        }
+        if (::btnResultSeed.isInitialized) {
+            val ok = TtsCaps.seedRange(store.providerId, m) != null
+            btnResultSeed.isEnabled = ok
+            btnResultSeed.isClickable = ok
+        }
+    }
     private fun syncVoiceUi() {
         // P0.5：按所选模型置灰不适用的参数（数据驱动，见 TtsModels.supports）
         // 一律按 View 取（View 本身就有 isEnabled/alpha）—— 之前按具体类型强取，
         // 遇到 id 实际是别的控件（如语言提示栏其实是 TextView）会 ClassCastException 崩在启动路径上
-        gatedControls.forEach { (id, param) ->
-            val ok = TtsModels.supports(store.providerId, store.lastModel, param)
-            findViewById<View>(id)?.apply { isEnabled = ok; alpha = if (ok) 1f else 0.4f }
-        }
+        syncGatedControls()
         // 「+ 建音色」：当前厂商不支持复刻就置灰（避免点了白等）
         val canClone = TtsProviders.byId(store.providerId)?.canClone == true
         findViewById<TextView>(R.id.btnCreateVoice)?.apply {
@@ -2148,7 +2878,7 @@ class MainActivity : AppCompatActivity() {
         val cur = all.firstOrNull { it.id == currentVoiceId }
         tvVoice.text = if (voiceIsCustom) customLabel else (cur?.name ?: all.firstOrNull()?.name ?: "")
         if (voiceIsCustom) {
-            etCustomVoice.visibility = View.VISIBLE
+            etCustomVoice.visibility = if (k5PlateMode) View.GONE else View.VISIBLE
             tvVoiceNote.text = getString(R.string.hint_custom_voice)
         } else {
             etCustomVoice.visibility = View.GONE
@@ -2298,6 +3028,55 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderChips() {
         llChips.removeAllViews()
+        if (k5PlateMode || tsPlateMode) {
+            val plateTxt = if (tsPlateMode) 0xFF33454F.toInt() else 0xFFF2E9DD.toInt()
+            val plateClear = if (tsPlateMode) 0xFF6F8C98.toInt() else 0xFFB9A37F.toInt()
+            // 五颗固定胶囊：中文短标签；背景/胶囊形状都在底图里
+            val scale = resources.displayMetrics.widthPixels / 1373f
+            fun ks(v: Float): Int = (v * scale).toInt()
+            val labels = listOf("温柔", "开心", "悲伤", "平静", "战斗")
+            val leftGaps = floatArrayOf(46f, 21f, 20f, 14f, 4f)
+            for ((i, label) in labels.withIndex()) {
+                val tv = TextView(this)
+                tv.text = label
+                tv.textSize = 12.2f
+                tv.setTextColor(plateTxt)
+                tv.gravity = Gravity.CENTER
+                tv.background = null
+                tv.tag = "bg:keep"
+                tv.isClickable = true
+                tv.isFocusable = true
+                fx(tv)
+                val lp = LinearLayout.LayoutParams(ks(189f), ks(130f))
+                lp.leftMargin = ks(leftGaps[i])
+                tv.layoutParams = lp
+                val chip = instrChips.firstOrNull { it.label == label }
+                if (chip != null) tv.setOnClickListener {
+                    etInstr.setText(chip.text)
+                    etSeed.setText("")
+                }
+                llChips.addView(tv)
+                if (k5PlateMode) K5Calib.bindText(this, tv, "chip_$i", label)
+            }
+            val clear = TextView(this)
+            clear.text = "清空"
+            clear.textSize = 12.2f
+            clear.setTextColor(plateClear)
+            clear.gravity = Gravity.CENTER
+            clear.background = null
+            clear.tag = "bg:keep"
+            clear.isClickable = true
+            clear.isFocusable = true
+            fx(clear)
+            clear.setOnClickListener { etInstr.setText(""); etSeed.setText("") }
+            val clp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ks(130f))
+            clp.leftMargin = ks(30f)
+            clear.layoutParams = clp
+            llChips.addView(clear)
+            if (k5PlateMode) K5Calib.bindText(this, clear, "chips_clear", "清空")
+            lastChipTheme = store.themeId
+            return
+        }
         val vName = if (voiceIsCustom) "" else (allVoices().firstOrNull { it.id == currentVoiceId }?.name ?: "")
         val list = instrChips.filter { it.forVoice == null || vName.contains(it.forVoice) }
         for (chip in list) {
@@ -2328,6 +3107,7 @@ class MainActivity : AppCompatActivity() {
         clear.setOnClickListener { etInstr.setText(""); etSeed.setText("") }
         llChips.addView(clear)
         Skin.apply(llChips, Skin.colors(this))
+        lastChipTheme = store.themeId
     }
 
     // ---------------------------------------------------------------- 语言选择
@@ -2517,7 +3297,13 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val seed = (seedOverride ?: etSeed.text.toString().trim().toIntOrNull() ?: (0..65535).random()).coerceIn(0, 65535)
+        val seedRange = currentSeedRange()
+        val seed = if (seedRange != null) {
+            (seedOverride?.toLong() ?: etSeed.text.toString().trim().toLongOrNull() ?: seedRange.random()).coerceIn(seedRange)
+        } else {
+            // 不支持种子的模型不把随机值当成有效种子发给 TTS
+            0L
+        }
         // 骰子栏**不在生成前写**（否则数字会"飞快"提前跳出来）；等**生成完成**后再回填实际种子 —— 见 onTakeReady()
 
         val fmt = fmtList[spFormat.selectedItemPosition.coerceIn(0, fmtList.size - 1)]
@@ -2610,7 +3396,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onError(message: String) {
-                val friendly = Err.friendly(message)
+                val friendly = Err.friendly("${prov0.name} · 模型 ${req.model}\n$message")
                 ui {
                     finishBusy()
                     tvStatus.text = getString(R.string.st_failed, friendly)
@@ -2707,9 +3493,39 @@ class MainActivity : AppCompatActivity() {
         currentTake = take
         cardResult.visibility = View.VISIBLE
         tvResultInfo.text = getString(R.string.result_info, take.voiceName, take.format, fmtNum(take.rate), fmtNum(take.pitch), take.volume, take.seed, fmtDur(take.durationMs))
+        tvResultInfo.post { positionResultDiceButton() }
         renderHistory()
         // 多版本：一条生成完 → 接着生成下一条（最后一条才自动播放，避免互相打断）
         if (genQueue.isNotEmpty()) nextGenerate() else startPlayback(take)
+    }
+
+    /** 把「本次结果」里 🎲 图标的 44dp 透明热区对齐到文字实际位置（音色字数/换行变化后重新计算） */
+    private fun positionResultDiceButton() {
+        if (!::tvResultInfo.isInitialized || !::btnResultSeed.isInitialized) return
+        if (cardResult.visibility != View.VISIBLE) {
+            btnResultSeed.visibility = View.GONE
+            return
+        }
+        val text = tvResultInfo.text?.toString().orEmpty()
+        val idx = text.indexOf("🎲")
+        val lay = tvResultInfo.layout
+        val seedOk = currentSeedRange() != null
+        if (idx < 0 || lay == null || idx >= lay.text.length || !seedOk) {
+            btnResultSeed.visibility = View.GONE
+            return
+        }
+        val line = lay.getLineForOffset(idx)
+        val emojiW = tvResultInfo.paint.measureText("🎲")
+        val x = lay.getPrimaryHorizontal(idx) + tvResultInfo.compoundPaddingLeft
+        val centerY = tvResultInfo.compoundPaddingTop + (lay.getLineTop(line) + lay.getLineBottom(line)) / 2f
+        val hit = dp(44)
+        val lp = btnResultSeed.layoutParams as? android.widget.FrameLayout.LayoutParams ?: return
+        lp.width = hit
+        lp.height = hit
+        lp.leftMargin = (tvResultInfo.left + x + emojiW / 2f - hit / 2f).toInt()
+        lp.topMargin = (tvResultInfo.top + centerY - hit / 2f).toInt()
+        btnResultSeed.layoutParams = lp
+        if (btnResultSeed.visibility != View.VISIBLE) btnResultSeed.visibility = View.VISIBLE
     }
 
     private fun finishBusy() {
@@ -2813,14 +3629,22 @@ class MainActivity : AppCompatActivity() {
         // 旧代码记录行只判 playingId —— **暂停后 playingId 还在**，于是记录行仍显示「暂停」、
         // 顶卡已显示「播放」，两个按钮状态对不上（用户 2026-10-10 报的 bug）。
         val playing = runCatching { player?.isPlaying == true }.getOrDefault(false)
-        btnPlay.text = if (cur != null && playingId == cur.id && playing) getString(R.string.st_pause) else getString(R.string.rec_play)
+        btnPlay.text = if (cur != null && playingId == cur.id && playing)
+            (if (k5PlateMode) "暂停" else getString(R.string.st_pause))
+        else (if (k5PlateMode) "播放" else getString(R.string.rec_play))
+        setPauseBadge(btnPlay, cur != null && playingId == cur.id && playing, 0.27f, 0.42f)
         playingProgress = playingId?.let { id -> rowRefs.firstOrNull { it.take.id == id }?.prog }
         val mp = player
         for (r in rowRefs) {
             val isCurrent = mp != null && playingId == r.take.id
             val on = playing && playingId == r.take.id
-            r.playBtn.text = if (on) getString(R.string.st_pause) else getString(R.string.rec_play)
-            r.prog.visibility = if (isCurrent) View.VISIBLE else View.GONE
+            // K6 卡里的播放按钮已经画了三角/暂停图标，原生文字不再带 ▶ / ⏸
+            r.playBtn.text = if (on)
+                (if (k5PlateMode) "暂停" else getString(R.string.st_pause))
+            else (if (k5PlateMode) "播放" else getString(R.string.rec_play))
+            setPauseBadge(r.playBtn, on, 0.36f, 0.5f)
+            r.prog.visibility = if (isCurrent) View.VISIBLE
+                else if (k5PlateMode) View.INVISIBLE else View.GONE
             if (isCurrent && !r.prog.dragging) {
                 val dur = runCatching { mp!!.duration }.getOrDefault(-1)
                 if (dur > 0) r.prog.setFraction(mp!!.currentPosition.toFloat() / dur)
@@ -2885,7 +3709,7 @@ class MainActivity : AppCompatActivity() {
             apiKey = key, workspace = store.workspace.trim().ifEmpty { "ws-9y8n1gp7w6pg23tv" },
             model = model, voice = voiceId,
             text = getString(R.string.voice_preview_text), instruction = null,
-            rate = 1.0, pitch = 1.0, volume = 50, seed = 0,
+            rate = 1.0, pitch = 1.0, volume = 50, seed = 0L,
             format = "wav", sampleRate = 24000, bitRate = null, languageHints = null,
             hotFixJson = null, extraJson = null, ssml = false
         )
@@ -3121,9 +3945,11 @@ class MainActivity : AppCompatActivity() {
     /** 首页记录标题：筛选激活时显示「本地记录 · 音色名」，否则普通「本地记录」 */
     private fun updateHistoryTitle() {
         if (!::tvHistoryTitle.isInitialized) return
-        tvHistoryTitle.text = filterVoiceId?.let {
+        val t = filterVoiceId?.let {
             getString(R.string.label_history_filter, voiceNameOf(it))
         } ?: getString(R.string.label_history)
+        if (k5PlateMode) K5Calib.setDefaultText(this, tvHistoryTitle, "rec_title", t)
+        else tvHistoryTitle.text = t
     }
 
     private fun renderHistory() {
@@ -3139,7 +3965,7 @@ class MainActivity : AppCompatActivity() {
         if (list.isEmpty()) {
             val tv = TextView(this)
             tv.text = getString(if (filterVoiceId == null) R.string.hist_empty else R.string.hist_empty_voice)
-            tv.setTextColor(cDim)
+            tv.setTextColor(if (k5PlateMode) 0xFFCFC0AF.toInt() else cDim)
             tv.textSize = 13f
             tv.setPadding(0, dp(8), 0, 0)
             llHistory.addView(tv)
@@ -3160,10 +3986,12 @@ class MainActivity : AppCompatActivity() {
                 appendHistoryRange(list, first, historyShown)
                 if (list.size > historyShown) llHistory.addView(buildHistoryMoreRow(list))
                 Skin.apply(llHistory, Skin.colors(this))
+                refreshK5CardConnections()
                 mark("记录卡：首帧后补齐到 $historyShown 张")
             }
         } else if (list.size > historyShown) llHistory.addView(buildHistoryMoreRow(list))
         Skin.apply(llHistory, Skin.colors(this))
+        llHistory.post { refreshK5CardConnections() }
         mark("记录卡：换肤完成")
         coldHistRender = false
         refreshPlayButtons()
@@ -3184,7 +4012,7 @@ class MainActivity : AppCompatActivity() {
                         else getString(R.string.hist_show_more, minOf(HISTORY_PAGE, list.size - historyShown), list.size)
         }
         refreshText()
-        more.setTextColor(cDim)
+        more.setTextColor(if (k5PlateMode) 0xFFCFC0AF.toInt() else cDim)
         more.textSize = 13f
         more.gravity = Gravity.CENTER
         more.setPadding(dp(12), dp(15), dp(12), dp(9))
@@ -3193,7 +4021,9 @@ class MainActivity : AppCompatActivity() {
         fx(more, llHistory)
         more.layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        )
+        ).apply {
+            if (k5PlateMode) topMargin = (14f * resources.displayMetrics.widthPixels / 1373f).toInt()
+        }
         more.setOnClickListener {
             if (historyShown >= list.size) {
                 historyShown = HISTORY_PREVIEW       // 「收起」→ 显式回到首屏 25 条（renderHistory 现在会保住展开数）
@@ -3207,6 +4037,7 @@ class MainActivity : AppCompatActivity() {
             historyShown = next
             refreshText()
             Skin.apply(llHistory, Skin.colors(this))   // 给新行上色
+            refreshK5CardConnections()
         }
         return more
     }
@@ -3221,16 +4052,67 @@ class MainActivity : AppCompatActivity() {
     private val REC_META_BASE = 13.8f       // 12 × 1.15
     private val REC_DETAIL_BASE = 14.95f    // 13 × 1.15
 
+    /**
+     * K6 记录卡彼此独立（和参考图一致：每张都是完整圆角卡 + 卡片之间留一条间隙）。
+     * 这里只负责给除首张外的卡片加 topMargin；保持方法名兼容既有调用点。
+     */
+    private fun refreshK5CardConnections() {
+        if (!k5PlateMode || !::llHistory.isInitialized) return
+        val scale = resources.displayMetrics.widthPixels / 1373f
+        val gap = (12f * scale).toInt()
+        var cardIdx = 0
+        for (i in 0 until llHistory.childCount) {
+            val v = llHistory.getChildAt(i)
+            if (v.background !is K6CardDrawable) continue
+            val lp = v.layoutParams as? LinearLayout.LayoutParams ?: continue
+            val m = if (cardIdx == 0) 0 else gap
+            if (lp.topMargin != m) {
+                lp.topMargin = m
+                v.layoutParams = lp
+            }
+            cardIdx++
+        }
+    }
+
+    private fun setPauseBadge(v: TextView, on: Boolean, cxFrac: Float, wFrac: Float) {
+        if (!k5PlateMode) return
+        val old = v.background
+        if (on) {
+            if (old is PauseBadgeDrawable) return
+            // 直接把徽标当 TextView 背景：绘制层级在 K6 卡片背景之上、文字之下，最稳妥
+            v.background = PauseBadgeDrawable(this, cxFrac, wFrac)
+        } else if (old is PauseBadgeDrawable) {
+            v.background = null
+        }
+        v.invalidate()
+    }
+
     private fun buildRow(take: Take): View {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.VERTICAL
         val rowColors = Skin.colors(this)          // 每行只取一次（原来一行要取 3~4 次）
-        row.background = ContextCompat.getDrawable(this, R.drawable.bg_row)
-        Skin.setRole(row, "row")
-        // 上/右不再留内边距 → ✕ 的判定方块才能真正贴住卡片那两条边
-        row.setPadding(dp(12), 0, 0, dp(10))
+        val k5 = k5PlateMode
+        // K5 记录卡宽度按 K6 参考图缩为 1235src（左右各留 13.5px 露出外框缝线），
+        // 卡内坐标/按钮宽度全部按同一比例缩放，保证和卡图里的烘焙槽位严丝合缝。
+        val kScale = resources.displayMetrics.widthPixels / 1373f *
+                (if (k5) 1235f / 1247f else 1f)
+        fun ks(v: Float): Int = (v * kScale).toInt()
         val rlp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        rlp.topMargin = dp(8)
+        if (k5) {
+            // K6 整卡做背景（纵向九宫格可变高）；按钮/圆角/阴影都在卡里
+            row.background = K6CardDrawable(this)
+            row.tag = "bg:keep"
+            row.clipChildren = false
+            row.setPadding(ks(70f), ks(6f), ks(36f), (ks(58f) - dp(16)).coerceAtLeast(0))
+            row.minimumHeight = ks(390f)
+            rlp.topMargin = 0
+        } else {
+            row.background = ContextCompat.getDrawable(this, R.drawable.bg_row)
+            Skin.setRole(row, "row")
+            // 上/右不再留内边距 → ✕ 的判定方块才能真正贴住卡片那两条边
+            row.setPadding(dp(12), 0, 0, dp(10))
+            rlp.topMargin = dp(8)
+        }
         row.layoutParams = rlp
 
         // 头部：文本（默认 4 行，点它就地展开/收起） ＋ 右上角删除 ✕
@@ -3261,6 +4143,12 @@ class MainActivity : AppCompatActivity() {
         x.isClickable = true
         x.isFocusable = true
         x.setOnClickListener { confirmDelete(take) }
+        if (k5) {
+            // K6 卡里已经画了 ✕，这里只保留透明点击热区
+            x.text = ""
+            x.background = null
+            x.setPadding(0, 0, 0, 0)
+        }
         head.addView(x)
         row.addView(head)
 
@@ -3306,6 +4194,11 @@ class MainActivity : AppCompatActivity() {
         detail.visibility = View.GONE
         row.addView(detail)
 
+        if (k5) {
+            // 卡片有最小高度时，把按钮行压在底部（对齐 K6 底帽里烘焙的按钮位）
+            row.addView(android.widget.Space(this), LinearLayout.LayoutParams(1, 0, 1f))
+        }
+
         val hs = HorizontalScrollView(this)
         hs.isHorizontalScrollBarEnabled = false
         hs.setPadding(0, 0, dp(12), 0)
@@ -3341,6 +4234,48 @@ class MainActivity : AppCompatActivity() {
         bStar.addView(starLabel)
         val bShare = smallBtn(getString(R.string.rec_share))
 
+        if (k5) {
+            hs.setPadding(0, 0, 0, 0)
+            hs.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ks(104f))
+            btnRow.setPadding(ks(2f), 0, 0, 0)
+            val widths = floatArrayOf(214f, 181f, 180f, 215f, 166f)
+            val gaps = floatArrayOf(30f, 30f, 23f, 34f, 0f)
+            val views = listOf<View>(bPlay, bFill, bDown, bStar, bShare)
+            val labels = listOf("播放", "回填", "下载", "收藏", "分享")
+            for (i in views.indices) {
+                val v = views[i]
+                val lp = LinearLayout.LayoutParams(ks(widths[i]), ks(104f))
+                lp.rightMargin = ks(gaps[i])
+                v.layoutParams = lp
+                v.background = null
+                v.tag = "bg:keep"
+                v.setPadding(0, 0, 0, 0)
+                if (v is TextView) {
+                    v.text = labels[i]
+                    v.textSize = 11.5f
+                    v.setTextColor(cTxt)
+                    v.gravity = Gravity.CENTER
+                    v.isSingleLine = true
+                    v.minWidth = 0; v.minHeight = 0
+                    if (i == 0) v.setPadding(ks(75f), 0, 0, 0)
+                    if (i == 4) v.setPadding(ks(18f), 0, 0, 0)
+                    K5Calib.bindText(this, v, "rec_btn_$i", labels[i])
+                }
+            }
+            // 收藏：K6 按钮里已有星形图标，这里只留文字放在星形右侧
+            bStar.gravity = Gravity.CENTER
+            bStar.setPadding(ks(85f), 0, 0, 0)
+            starIcon.visibility = View.GONE
+            starLabel.text = "收藏"
+            starLabel.textSize = 11.5f
+            starLabel.setTextColor(cTxt)
+            (starLabel.layoutParams as? LinearLayout.LayoutParams)?.let {
+                it.marginStart = 0; it.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                starLabel.layoutParams = it
+            }
+            K5Calib.bindText(this, starLabel, "rec_btn_3", "收藏")
+        }
+
         bPlay.setOnClickListener { toggleTake(take) }
         bFill.setOnClickListener {
             fillFrom(take)
@@ -3371,6 +4306,7 @@ class MainActivity : AppCompatActivity() {
         detail.setOnClickListener { toggleAll() }
         // 整张卡片都能点开/收起（原来点文字之间的空隙没反应）
         row.setOnClickListener { toggleAll() }
+        bindLongPressEdit(row)
 
         // 这一格改成「下载」（与"本次结果"里那颗同功能：弹命名+选目录）
         bDown.setOnClickListener { exportTake(take) }
@@ -3381,8 +4317,13 @@ class MainActivity : AppCompatActivity() {
             starIcon.colorSolid = Skin.Colors.mix(sc.txt, sc.card, 0.18f)
             starIcon.filled = fav         // 已收藏＝亮黄渐变（StarView 里直接画）
             // 星与文字都用与旁边按钮相同的颜色（不做"收藏专属色"）
-            starLabel.text = getString(R.string.rec_star)                     // 恒定文字，只有星星上色/变实心
+            if (k5) K5Calib.setDefaultText(this, starLabel, "rec_btn_3", getString(R.string.rec_star))
+            else starLabel.text = getString(R.string.rec_star)               // 恒定文字，只有星星上色/变实心
             starLabel.setTextColor(cTxt)                // 与「播放/回填/下载」同色（Skin 按角色统一重着色）
+            if (k5) {
+                // 未收藏：露出 K6 原图星星；已收藏：在原星外贴一圈暖白星形框
+                bStar.background = if (fav) K5StarBadgeDrawable(this) else null
+            }
         }
         refreshStar()
         bStar.setOnClickListener {
@@ -3410,10 +4351,17 @@ class MainActivity : AppCompatActivity() {
         // 播放进度：一条 2dp 细线（保持蓝线、无圆球）；支持点击/拖拽定位
         val prog = SeekLineView(this)
         prog.applyTheme(rowColors)
-        prog.layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(20)
-        ).apply { bottomMargin = -dp(10) }      // 视觉位置不变：内容下方 8dp 处画 2dp 线
-        prog.visibility = View.GONE
+        prog.layoutParams = if (k5) {
+            // K5/K6：进度条固定占 16dp 高（下方只留 58src-16dp 的卡底内边距），
+            // 平时 INVISIBLE 占位，播放时 VISIBLE 不改变行高；进度条位于按钮下方空隙。
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(16))
+        } else {
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(20)).apply {
+                bottomMargin = -dp(10)
+            }
+        }
+        if (k5) prog.showTrack = false
+        prog.visibility = if (k5) View.INVISIBLE else View.GONE
         prog.onSeek = { f ->
             val mp2 = player
             if (mp2 != null && playingId == take.id) {
@@ -3455,6 +4403,323 @@ class MainActivity : AppCompatActivity() {
         onParamChanged()   // 程序化设置 progress 不触发 ratchet 的标签刷新 → 手动刷一次
     }
 
+    /**
+     * 长按进入编辑模式，但避开屏幕左右 40dp 的「边缘内滑召唤参数卡」手势区，
+     * 防止从右/左边缘滑出参数卡时误触进入编辑模式。
+     */
+    private fun bindLongPressEdit(v: View) {
+        var downX = -1f
+        v.setOnTouchListener { _, ev ->
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) downX = ev.rawX
+            false
+        }
+        v.setOnLongClickListener {
+            val w = resources.displayMetrics.widthPixels
+            val edge = dp(40)
+            if (downX < 0f || downX <= edge || downX >= w - edge) return@setOnLongClickListener false
+            startScopeEdit()
+            true
+        }
+    }
+
+    /** 进入「狙击镜」自由选取模式：移动到任意控件上确认后改字/删字/拖动 */
+    private fun startScopeEdit() {
+        if (scopeEditSession != null) return
+        val content = findViewById<ViewGroup>(android.R.id.content) ?: return
+        removeK5EditBall()
+        val ball = K5EditBall(this)
+        ball.contentDescription = "显示/隐藏编辑工具条"
+        ball.tag = "k5_edit_ball"
+        ball.onTap = { scopeEditSession?.toggleChrome() }
+        val size = dp(44)
+        content.addView(ball, FrameLayout.LayoutParams(size, size))
+        k5EditBall = ball
+        val s = ScopeEditSession(this, content) {
+            scopeEditSession = null
+            removeK5EditBall()
+        }
+        scopeEditSession = s
+        s.start()
+        ball.post { ball.restorePosition() }
+    }
+
+    /**
+     * K5 画面校准面板：长按「本地记录」标题呼出。
+     * 选中元素后用方向键按设计像素微调；每点一次立即写入 K5Calib 并刷新页面上的绑定控件。
+     */
+    private fun openK5Calibration(initialId: String? = null) {
+        if (!k5PlateMode) return
+        val c = Skin.colors(this)
+        val dlg = android.app.Dialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(12))
+            background = Skin.shapeDp(this@MainActivity, c.card, c.line, 18f, 100, 1.5f)
+        }
+        val tvTitle = TextView(this).apply {
+            text = "K5 画面校准"
+            textSize = 17f
+            setTextColor(c.txt)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        root.addView(tvTitle)
+        root.addView(TextView(this).apply {
+            text = "先选元素：可以改显示文字（留空 = 隐藏）、方向键微调，或到页面上直接拖动。单位 = K5 设计像素，改动实时生效并自动保存。"
+            textSize = 11.5f
+            setTextColor(c.hint)
+            setLineSpacing(0f, 1.2f)
+            setPadding(0, dp(4), 0, dp(10))
+        })
+
+        // 元素选择：横向滑动胶囊
+        val chipScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        chipScroll.addView(chipRow)
+        root.addView(chipScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val info = TextView(this).apply {
+            textSize = 13f
+            setTextColor(c.txt)
+            setPadding(0, dp(12), 0, dp(4))
+        }
+        root.addView(info)
+
+        var sel = K5Calib.items.indexOfFirst { it.id == initialId }.let { if (it >= 0) it else 0 }
+        var lastTextSel = -1
+        var step = 1
+        var updateUi: () -> Unit = {}
+
+        val chipViews = ArrayList<TextView>()
+        for ((i, item) in K5Calib.items.withIndex()) {
+            val chip = TextView(this).apply {
+                text = item.label
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setPadding(dp(11), dp(7), dp(11), dp(7))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { sel = i; updateUi() }
+            }
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.rightMargin = dp(6)
+            chipRow.addView(chip, lp)
+            chipViews.add(chip)
+        }
+
+        fun addDelta(ddx: Int, ddy: Int) {
+            val id = K5Calib.items[sel].id
+            K5Calib.setOffset(this, id, K5Calib.dx(this, id) + ddx, K5Calib.dy(this, id) + ddy)
+            updateUi()
+        }
+
+        fun makeBtn(label: String, sizeSp: Float, onClick: () -> Unit): TextView =
+            TextView(this).apply {
+                text = label
+                textSize = sizeSp
+                gravity = Gravity.CENTER
+                setTextColor(c.txt)
+                background = Skin.shapeDp(this@MainActivity, c.card2, c.line, 12f, 100, 1f)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { fx(this); onClick() }
+            }
+
+        // 改文字区（仅 canText 的元素可见）
+        val textWrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        textWrap.addView(TextView(this).apply {
+            text = "显示文字（清空 = 隐藏该文字）"
+            textSize = 11.5f
+            setTextColor(c.hint)
+            setPadding(0, 0, 0, dp(4))
+        })
+        val etCustom = EditText(this).apply {
+            textSize = 13f
+            setTextColor(c.txt)
+            setHintTextColor(c.hint)
+            hint = "输入要显示的文字"
+            isSingleLine = true
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = Skin.shapeDp(this@MainActivity, c.card2, c.line, 10f, 100, 1f)
+            importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
+        }
+        textWrap.addView(etCustom, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(42)
+        ).apply { topMargin = dp(2) })
+        val textBtns = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, dp(4))
+        }
+        val bApplyText = makeBtn("应用文字", 12f) {
+            val id = K5Calib.items[sel].id
+            K5Calib.setCustomText(this, id, etCustom.text.toString())
+            updateUi()
+        }
+        val bDefaultText = makeBtn("恢复默认文字", 12f) {
+            val id = K5Calib.items[sel].id
+            K5Calib.setCustomText(this, id, null)
+            updateUi()
+        }
+        textBtns.addView(bApplyText, LinearLayout.LayoutParams(dp(96), dp(36)).apply { rightMargin = dp(8) })
+        textBtns.addView(bDefaultText, LinearLayout.LayoutParams(dp(116), dp(36)))
+        textWrap.addView(textBtns)
+        root.addView(textWrap)
+
+        // 在页面上直接拖动
+        val bDrag = makeBtn("在页面上拖动定位", 13f) {
+            val item = K5Calib.items[sel]
+            dlg.dismiss()
+            startK5CalibDrag(item.id, item.label)
+        }
+        root.addView(bDrag, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(40)
+        ).apply { topMargin = dp(4); bottomMargin = dp(2) })
+
+        // 方向九宫
+        val grid = android.widget.GridLayout(this).apply {
+            columnCount = 3
+            rowCount = 3
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { gravity = Gravity.CENTER_HORIZONTAL }
+        }
+        fun gridCell(v: View, r: Int, col: Int) {
+            val lp = android.widget.GridLayout.LayoutParams(
+                android.widget.GridLayout.spec(r), android.widget.GridLayout.spec(col)
+            )
+            lp.width = dp(62); lp.height = dp(46)
+            lp.setMargins(dp(4), dp(4), dp(4), dp(4))
+            grid.addView(v, lp)
+        }
+        gridCell(makeBtn("↑", 19f) { addDelta(0, -step) }, 0, 1)
+        gridCell(makeBtn("←", 19f) { addDelta(-step, 0) }, 1, 0)
+        gridCell(makeBtn("归零", 13f) {
+            val id = K5Calib.items[sel].id
+            K5Calib.reset(this, id); updateUi()
+        }, 1, 1)
+        gridCell(makeBtn("→", 19f) { addDelta(step, 0) }, 1, 2)
+        gridCell(makeBtn("↓", 19f) { addDelta(0, step) }, 2, 1)
+        root.addView(grid)
+
+        // 步进选择 1 / 5 / 10
+        val stepRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(4), 0, dp(8))
+        }
+        val steps = intArrayOf(1, 5, 10)
+        val stepViews = ArrayList<TextView>()
+        for (s in steps) {
+            val b = TextView(this).apply {
+                text = "${s}px"
+                textSize = 11.5f
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(5), dp(12), dp(5))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { step = s; updateUi() }
+            }
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.leftMargin = dp(4); lp.rightMargin = dp(4)
+            stepRow.addView(b, lp)
+            stepViews.add(b)
+        }
+        root.addView(stepRow)
+
+        // 底部：重置全部 / 完成
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val bResetAll = makeBtn("重置全部", 12.5f) {
+            K5Calib.resetAll(this)
+            lastTextSel = -1
+            updateUi()
+        }
+        val bDone = makeBtn("完成", 14f) { dlg.dismiss() }
+        bDone.setTextColor(0xFFF5EEE2.toInt())
+        bDone.background = Skin.shapeDp(this@MainActivity, c.card2, c.acc, 12f, 100, 2f)
+        actions.addView(bResetAll, LinearLayout.LayoutParams(dp(100), dp(42)).apply { rightMargin = dp(10) })
+        actions.addView(bDone, LinearLayout.LayoutParams(dp(100), dp(42)))
+        root.addView(actions, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        updateUi = {
+            val item = K5Calib.items[sel]
+            val dx = K5Calib.dx(this, item.id)
+            val dy = K5Calib.dy(this, item.id)
+            fun sv(v: Int) = if (v > 0) "+$v" else "$v"
+            info.text = "${item.label}     X ${sv(dx)}   Y ${sv(dy)}"
+            textWrap.visibility = if (item.canText) View.VISIBLE else View.GONE
+            if (item.canText && lastTextSel != sel) {
+                etCustom.setText(K5Calib.editableText(this, item.id))
+            }
+            lastTextSel = sel
+            chipViews.forEachIndexed { i, chip ->
+                val on = i == sel
+                chip.setTextColor(if (on) 0xFFF5EEE2.toInt() else 0xFFCFC0AF.toInt())
+                chip.background = Skin.shapeDp(
+                    this@MainActivity, c.card2, if (on) c.acc else c.line,
+                    100f, 100, if (on) 2f else 1f
+                )
+            }
+            stepViews.forEachIndexed { i, b ->
+                val on = steps[i] == step
+                b.setTextColor(if (on) 0xFFF5EEE2.toInt() else 0xFFCFC0AF.toInt())
+                b.background = Skin.shapeDp(
+                    this@MainActivity, c.card2, if (on) c.acc else c.line,
+                    100f, 100, if (on) 2f else 1f
+                )
+            }
+        }
+        updateUi()
+
+        val sc = ScrollView(this).apply { addView(root) }
+        dlg.setContentView(sc)
+        dlg.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        dlg.window?.setDimAmount(0.36f)
+        dlg.window?.setWindowAnimations(R.style.VtDialogNoAnim)
+        dlg.setOnShowListener {
+            val w = (resources.displayMetrics.widthPixels * 0.92f).toInt()
+            val h = (resources.displayMetrics.heightPixels * 0.86f).toInt()
+            dlg.window?.setLayout(w, h)
+        }
+        dlg.show()
+    }
+
+    private var k5CalibBanner: TextView? = null
+
+    /** 关闭校准面板后，在当前页面上直接拖动选中的元素；点底部提示条结束并回到面板 */
+    private fun startK5CalibDrag(id: String, label: String) {
+        K5Calib.startDragMode(this, id)
+        k5CalibBanner?.let { old -> (old.parent as? ViewGroup)?.removeView(old) }
+        val c = Skin.colors(this)
+        val banner = TextView(this).apply {
+            text = "拖动「$label」到任意位置\n拖好后点这里完成"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFF5EEE2.toInt())
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            background = Skin.shapeDp(this@MainActivity, c.card2, c.acc, 14f, 100, 2f)
+            elevation = dp(6).toFloat()
+            isClickable = true
+            setOnClickListener {
+                K5Calib.stopDragMode()
+                (this.parent as? ViewGroup)?.removeView(this)
+                k5CalibBanner = null
+                openK5Calibration(id)
+            }
+            this@MainActivity.fx(this)
+        }
+        val content = findViewById<ViewGroup>(android.R.id.content) ?: return
+        val lp = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = Gravity.BOTTOM
+            leftMargin = dp(22); rightMargin = dp(22); bottomMargin = dp(34)
+        }
+        content.addView(banner, lp)
+        k5CalibBanner = banner
+    }
+
     private fun confirmDelete(take: Take) {
         val c = Skin.colors(this)
         val tv = TextView(this).apply {
@@ -3478,16 +4743,28 @@ class MainActivity : AppCompatActivity() {
                 store.saveTakes(takes)
                 if (currentTake?.id == take.id) {
                     currentTake = null
-                    cardResult.visibility = View.GONE
+                    if (!k5PlateMode) cardResult.visibility = View.GONE else if (::tvResultInfo.isInitialized) tvResultInfo.text = ""
                 }
                 renderHistory()
                 refreshPlayButtons()
                 toast(getString(R.string.common_deleted))
             }
+            .setNeutralButton(getString(R.string.common_copy)) { _, _ ->
+                Clip.copy(this, TextSanitizer.clean(take.text), "take", showToast = false)
+            }
             .setNegativeButton(getString(R.string.common_cancel), null)
             .create()
+        // 变暗在 show 之前就设好，并去掉系统弹窗动画（系统遮罩动画会慢半拍）
+        dlg.window?.setDimAmount(0.36f)
+        dlg.window?.setWindowAnimations(R.style.VtDialogNoAnim)
         dlg.setOnShowListener {
             skinDialog(dlg)
+            // 「删除这条记录？」标题略小一点、位置略微上移
+            val titleId = resources.getIdentifier("alertTitle", "id", "android")
+            (if (titleId != 0) dlg.findViewById<TextView>(titleId) else null)?.let { t ->
+                t.textSize = 17.5f
+                t.translationY = -dp(3).toFloat()
+            }
             sc.layoutParams = android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(220)
             )
@@ -3523,7 +4800,7 @@ class MainActivity : AppCompatActivity() {
                 store.saveTakes(takes)
                 if (currentTake?.id?.let { it in ids } == true) {
                     currentTake = null
-                    cardResult.visibility = View.GONE
+                    if (!k5PlateMode) cardResult.visibility = View.GONE else if (::tvResultInfo.isInitialized) tvResultInfo.text = ""
                 }
                 renderHistory()
                 refreshPlayButtons()
@@ -3844,6 +5121,7 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton(getString(R.string.common_cancel), null)
             .create()
+        d.window?.setWindowAnimations(R.style.VtDialogNoAnim)
         d.setOnShowListener {
             skinDialog(d)
             d.getButton(DialogInterface.BUTTON_POSITIVE)?.setTextColor(deleteRed())
@@ -3868,6 +5146,7 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton(getString(R.string.common_cancel), null)
             .create()
+        d.window?.setWindowAnimations(R.style.VtDialogNoAnim)
         d.setOnShowListener {
             skinDialog(d)
             d.getButton(DialogInterface.BUTTON_POSITIVE)?.setTextColor(deleteRed())
@@ -4389,7 +5668,9 @@ class MainActivity : AppCompatActivity() {
         tv.textSize = 12f                 // 等比缩小 10%（原 13sp）
         tv.background = glassBg()
         tv.tag = "bg:keep"          // 玻璃底的圆角 == 主题 btnRadius，会撞上 Skin 的魔法半径 → 明确声明别动
-        tv.setPadding(dp(12), dp(7), dp(12), dp(7))
+        val k5 = store.themeId == LeatherTheme.ID
+        if (k5) tv.setPadding(dp(14), dp(9), dp(14), dp(9))
+        else tv.setPadding(dp(12), dp(7), dp(12), dp(7))
         tv.isClickable = true
         tv.isFocusable = true
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)

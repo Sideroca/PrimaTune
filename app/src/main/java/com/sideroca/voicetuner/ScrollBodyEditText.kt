@@ -33,11 +33,17 @@ class ScrollBodyEditText @JvmOverloads constructor(
     private var downY = 0f
     private var lastY = 0f
     private var dragging = false
+    private var pageMode = false
     private var scrollTarget: View? = null
 
     init {
         showSoftInputOnFocus = false
+        isHapticFeedbackEnabled = false
     }
+
+    /** 文本框自身永远不触发震动（包括长按/选字迟滞反馈） */
+    override fun performHapticFeedback(feedbackConstant: Int): Boolean = false
+    override fun performHapticFeedback(feedbackConstant: Int, flags: Int): Boolean = false
 
     fun bindScrollTarget(v: View?) {
         scrollTarget = v
@@ -69,7 +75,22 @@ class ScrollBodyEditText @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                // 手指起点在文本框内：立即禁止外层页面拦截，滑动只翻文本框
+                // 灵活判断：文本框内容没有超出可视高度（无需内部滚动）→ 滑动手势交给外层页面滚动；
+                // 只有内容超出、确实需要翻看框内文字时，才进入框内滚动模式。
+                pageMode = maxContentScroll() <= 0
+                if (pageMode) {
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    downY = event.y
+                    lastY = event.y
+                    dragging = false
+                    scroller.forceFinished(true)
+                    velocity.clear()
+                    velocity.addMovement(event)
+                    // 空框也要把 DOWN 交给 TextView：否则长按无法触发选区/粘贴菜单
+                    super.onTouchEvent(event)
+                    return true
+                }
+                // 有内容：手指起点在文本框内 → 立即禁止外层页面拦截，滑动只翻文本框
                 parent?.requestDisallowInterceptTouchEvent(true)
                 downY = event.y
                 lastY = event.y
@@ -81,8 +102,23 @@ class ScrollBodyEditText @JvmOverloads constructor(
             }
             MotionEvent.ACTION_MOVE -> {
                 velocity.addMovement(event)
+                if (pageMode) {
+                    if (abs(event.y - downY) > slop) dragging = true
+                    if (!dragging) {
+                        // 未滑动时把 MOVE 继续交给 TextView，保持长按计时不中断
+                        super.onTouchEvent(event)
+                    }
+                    // 不拦截父级：ScrollView 会在超过阈值后接管并滚动整页
+                    return true
+                }
                 if (!dragging && abs(event.y - downY) > slop) {
                     dragging = true
+                    // 开始滚动文字前先给 TextView 发 CANCEL：结束可能还在进行的选字/光标拖拽，
+                    // 避免系统文字放大镜（Magnifier）被卡住留在屏幕上。
+                    val cancel = MotionEvent.obtain(event)
+                    cancel.action = MotionEvent.ACTION_CANCEL
+                    super.onTouchEvent(cancel)
+                    cancel.recycle()
                     parent?.requestDisallowInterceptTouchEvent(true)
                 }
                 if (dragging) {
@@ -93,6 +129,22 @@ class ScrollBodyEditText @JvmOverloads constructor(
                 }
             }
             MotionEvent.ACTION_UP -> {
+                if (pageMode) {
+                    pageMode = false
+                    val tap = !dragging && abs(event.y - downY) <= slop
+                    dragging = false
+                    velocity.clear()
+                    // 交给 TextView 完成点击/长按（选区、粘贴菜单）
+                    super.onTouchEvent(event)
+                    if (tap) {
+                        requestFocus()
+                        post {
+                            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                            imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+                        }
+                    }
+                    return true
+                }
                 if (dragging) {
                     dragging = false
                     parent?.requestDisallowInterceptTouchEvent(false)
@@ -118,6 +170,8 @@ class ScrollBodyEditText @JvmOverloads constructor(
                 return handled
             }
             MotionEvent.ACTION_CANCEL -> {
+                super.onTouchEvent(event)
+                pageMode = false
                 dragging = false
                 parent?.requestDisallowInterceptTouchEvent(false)
                 velocity.clear()

@@ -77,4 +77,10 @@
         <item name="android:textColorSecondary">#FF828A9B</item>
         <item name="android:colorBackground">#FFFFFFFF</item>
     </style>
+
+    <!-- 删除确认等弹窗：遮罩与卡片同一帧出现（去掉系统淡入/缩放，系统不再单独慢速拉暗背景） -->
+    <style name="VtDialogNoAnim" parent="@android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@anim/dialog_no_anim</item>
+        <item name="android:windowExitAnimation">@anim/dialog_no_anim</item>
+    </style>
 </resources>

@@ -90,6 +90,13 @@ class SettingsActivity : AppCompatActivity() {
     private val recSearchDebounce = Runnable { renderRecList() }
 
     private var cat = "modern"
+    private var k5Mode = false
+    private var k5Header: View? = null
+    private var k5ProfileReady = false
+    private var k5RootTile: K5TileDrawable? = null
+    private var scopeEditSession: ScopeEditSession? = null
+    private var suppressModelText = false
+    private var shownProviderId: String? = null
     /** 配色列表是否展开全部（懒建：默认只建前 20 套） */
     private var palShowAll = false
 
@@ -104,7 +111,8 @@ class SettingsActivity : AppCompatActivity() {
         val content = findViewById<View>(R.id.settingsContent)
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-            content.setPadding(0, bars.top, 0, bars.bottom)
+            val k5 = Store(this@SettingsActivity).themeId == LeatherTheme.ID
+            content.setPadding(0, if (k5) 0 else bars.top, 0, bars.bottom)
             insets
         }
         androidx.core.view.ViewCompat.requestApplyInsets(root)
@@ -125,7 +133,8 @@ class SettingsActivity : AppCompatActivity() {
         store.hidePresetVoicesOnce()
         // 「本机原色」已下线：老设备若存的是空主题，兜底迁移到默认竹青
         if (store.themeId.isEmpty()) store.themeId = "tea"
-        cat = Palettes.byId(store.themeId)?.group ?: "modern"
+        cat = Palettes.byId(store.themeId)?.group
+            ?: if (store.themeId == LeatherTheme.ID || store.themeId == TianshuiTheme.ID) "art" else "modern"
 
         wpImg = findViewById(R.id.wpImg)
         wpScrim = findViewById(R.id.wpScrim)
@@ -139,6 +148,15 @@ class SettingsActivity : AppCompatActivity() {
         etKey = findViewById(R.id.etKey)
         etWs = findViewById(R.id.etWs)
         etModel = findViewById(R.id.etModel)
+        etModel.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                if (suppressModelText || !::store.isInitialized) return
+                val mid = TtsProviders.modelIdOf(s?.toString().orEmpty())
+                if (mid.isNotBlank() && store.lastModel != mid) store.lastModel = mid
+            }
+        })
         // 模型名自动补全：输入第一个字母就弹下拉（数据来自 TtsModels 目录）
         (etModel as? android.widget.AutoCompleteTextView)?.let { ac ->
             ac.setAdapter(ContainsAdapter(this, TtsModels.all.map { TtsModels.display(it) }))
@@ -156,6 +174,10 @@ class SettingsActivity : AppCompatActivity() {
         llVoices = findViewById(R.id.llVoices)
         llRecords = findViewById(R.id.llRecords)
         setupBackup()
+        tvPageTitle.setOnLongClickListener {
+            startSettingsScopeEdit()
+            true
+        }
         btnSaveAll = findViewById(R.id.btnSaveAll)
         cardPalette = findViewById(R.id.cardPalette)
         cardIndicator = findViewById(R.id.cardIndicator)
@@ -226,6 +248,15 @@ class SettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         applyLook()
+        window.decorView.post {
+            findViewById<View>(android.R.id.content)?.let { FreeUiEdit.applyAll(it) }
+        }
+        // 与主页高级参数同一事实源：厂商或模型被另一边改过时，这里同步刷新
+        if (shownProviderId != store.providerId) {
+            applyProvider(store.providerId)
+        } else if (TtsProviders.modelIdOf(etModel.text?.toString().orEmpty()) != store.lastModel) {
+            setModelTextQuiet(store.lastModel)
+        }
         // Store = 唯一数据源：只**重建已建过的页**（没切到过的页不必建，省一次卡顿）
         if (pageBuilt[0]) {
             buildProviders()
@@ -236,8 +267,79 @@ class SettingsActivity : AppCompatActivity() {
         refreshBackupStats()
     }
 
+    /** 设置页也支持狙击镜编辑：长按页面大标题进入 */
+    private fun startSettingsScopeEdit() {
+        if (scopeEditSession != null) return
+        val content = findViewById<ViewGroup>(android.R.id.content) ?: return
+        val size = dp(44f)
+        val ball = K5EditBall(this)
+        ball.contentDescription = "显示/隐藏编辑工具条"
+        ball.tag = "k5_edit_ball"
+        ball.onTap = { scopeEditSession?.toggleChrome() }
+        content.addView(ball, android.widget.FrameLayout.LayoutParams(size, size))
+        val s = ScopeEditSession(this, content) {
+            scopeEditSession = null
+            (ball.parent as? ViewGroup)?.removeView(ball)
+        }
+        scopeEditSession = s
+        s.start()
+        ball.post { ball.restorePosition() }
+    }
+
+    private fun setupK5LayoutProfile() {
+        if (!LeatherTheme.isActive(this)) return
+        if (k5ProfileReady) {
+            val pages = listOf(pageModel, pageVoice, pageTheme, pageRecords, pageAbout)
+            moveK5HeaderTo(pages.getOrNull(selectedPage) ?: pages[0])
+            return
+        }
+        k5ProfileReady = true
+        val root = findViewById<View>(R.id.settingsRoot) ?: return
+        val rootTile = K5TileDrawable(this)
+        k5RootTile = rootTile
+        root.background = rootTile
+        findViewById<View>(R.id.wpImg)?.visibility = View.GONE
+        findViewById<View>(R.id.wpScrim)?.visibility = View.GONE
+        val content = findViewById<LinearLayout>(R.id.settingsContent)
+        val pageHost = findViewById<View>(R.id.pageHost)
+        // K5：状态栏区域也由滚动页面自己铺底纹，不能留顶部 inset 白边（否则顶部一条是固定底纹）
+        content.setPadding(0, 0, 0, content.paddingBottom)
+        // 只在第一次取真正的标题栏（之后它已被移进页面 ScrollView，绝不能再把 pageHost 当标题栏）
+        val header = content.getChildAt(0)
+        if (header != null && header.id != R.id.pageHost) {
+            k5Header = header
+            (header.parent as? ViewGroup)?.removeView(header)
+            header.setPadding(dp(10f), dp(2f), dp(10f), dp(6f))
+        }
+        val pages = listOf(pageModel, pageVoice, pageTheme, pageRecords, pageAbout)
+        for (pg in pages) {
+            val child = pg.getChildAt(0) as? LinearLayout ?: continue
+            child.background = K5TileDrawable(this)
+            child.minimumHeight = resources.displayMetrics.heightPixels
+            pg.setBackgroundColor(0x00000000)
+            pg.clipToPadding = false
+            // 根底纹跟着当前页滚动量平移：设置页顶部（状态栏后面）与页面底纹保持同相位
+            pg.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+                if (pg.visibility == View.VISIBLE) {
+                    rootTile.setScrollShift(scrollY - pageHost.top.toFloat())
+                }
+            }
+        }
+        moveK5HeaderTo(pages.getOrNull(selectedPage) ?: pages[0])
+    }
+
+    private fun moveK5HeaderTo(page: ScrollView?) {
+        val h = k5Header ?: return
+        page ?: return
+        val child = page.getChildAt(0) as? LinearLayout ?: return
+        if (h.parent === child) return
+        (h.parent as? ViewGroup)?.removeView(h)
+        if (child.indexOfChild(h) < 0) child.addView(h, 0)
+    }
+
     private fun applyLook() {
         val c = Skin.colors(this)
+        setupK5LayoutProfile()
         Skin.applyWindow(this, c)
         Skin.apply(window.decorView, c)
         // 状态栏透明：壁纸铺到状态栏后面；无壁纸时露出窗口底色 = 主题底色
@@ -248,6 +350,14 @@ class SettingsActivity : AppCompatActivity() {
             tag = "bg:keep"
         }
         Wp.applySlot(this, wpImg, wpScrim, store.wpPage, store.scrimPage, c.bg)
+        if (c.art == TianshuiTheme.ID) {
+            // 天水碧设置页：不显示用户壁纸，整页铺天水碧水墨壁纸（必须在 applySlot 之后，避免被覆盖）
+            wpImg?.visibility = View.GONE
+            wpScrim?.visibility = View.GONE
+            findViewById<View>(R.id.settingsRoot)?.background = TianshuiTheme.settingsBgDrawable(this)
+            findViewById<View>(R.id.settingsContent)?.background = null
+            findViewById<View>(R.id.pageHost)?.background = null
+        }
         updateStatusBarTone(store.wpPage, store.scrimPage, c.bg, c.light)
         lockWallpaperHeight()
         // 坞与保存键不在 Skin 的"角色"体系里 → 必须在 Skin.apply 之后显式上色，才不会被它盖掉
@@ -416,6 +526,15 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         tvPageTitle.text = pageTitles.getOrElse(i) { "设置" }
+        if (LeatherTheme.isActive(this)) {
+            moveK5HeaderTo(pages.getOrNull(i))
+            val pg = pages.getOrNull(i)
+            val hostTop = findViewById<View>(R.id.pageHost)?.top ?: 0
+            k5RootTile?.setScrollShift((pg?.scrollY ?: 0) - hostTop.toFloat())
+            window.decorView.post {
+                findViewById<View>(android.R.id.content)?.let { FreeUiEdit.applyAll(it) }
+            }
+        }
         // 「音色」图标的均衡器动效：到这一页起伏，离开就停
         if (i == 1) eqBars?.start() else eqBars?.stop()
         styleDock(Skin.colors(this))
@@ -505,11 +624,27 @@ class SettingsActivity : AppCompatActivity() {
         //   实心档主题 → 面 accent@22% / 描边 accent@40%
         //   描边档主题 → 面 accent@10% / 描边 accent@60%
         // 字色一律 accent；颜色全走语义槽位（《夕汀前端规范》〇-6），换主题即换色
-        val faceAlpha = if (solid) 0x38 else 0x1A          // 22% / 10%
-        val strokeAlpha = if (solid) 0x66 else 0x99        // 40% / 60%
-        val glassFace = (c.acc and 0x00FFFFFF) or (faceAlpha shl 24)
-        val glassStroke = (c.acc and 0x00FFFFFF) or (strokeAlpha shl 24)
-        btnSaveAll.applyTheme(glassFace, glassStroke, c.acc, btnR, elev, false)
+        if (c.art == LeatherTheme.ID) {
+            // K5：深皮革底 + 米白字 + 金色描边，保留 PressButton 的下沉回弹手感
+            btnSaveAll.applyTheme(
+                0xFF2E2926.toInt(), 0xFFE2C186.toInt(), 0xFFF2E9DD.toInt(),
+                12f, 2f, false
+            )
+        } else if (c.art == TianshuiTheme.ID) {
+            // 天水碧：保存键直接贴参考图里的青玉玻璃按钮素材
+            btnSaveAll.applyTheme(
+                0xFF74BAC4.toInt(), 0xE6FFFFFF.toInt(), 0xFFF8FDFD.toInt(),
+                12f, 1.5f, false
+            )
+            btnSaveAll.setCustomBackground(TianshuiTheme.fromRole(this, R.drawable.bg_btn_primary, false, 100))
+        } else {
+            btnSaveAll.setCustomBackground(null)
+            val faceAlpha = if (solid) 0x38 else 0x1A          // 22% / 10%
+            val strokeAlpha = if (solid) 0x66 else 0x99        // 40% / 60%
+            val glassFace = (c.acc and 0x00FFFFFF) or (faceAlpha shl 24)
+            val glassStroke = (c.acc and 0x00FFFFFF) or (strokeAlpha shl 24)
+            btnSaveAll.applyTheme(glassFace, glassStroke, c.acc, btnR, elev, false)
+        }
     }
 
     // ---------------------------------------------------------------- 模型页
@@ -1657,12 +1792,14 @@ class SettingsActivity : AppCompatActivity() {
         val defs = listOf(
             "modern" to getString(R.string.cat_modern),
             "chinese" to getString(R.string.cat_chinese),
+            "art" to getString(R.string.cat_art),
             "attrs" to getString(R.string.cat_attrs)
         )
         for ((id, label) in defs) {
             val tv = TextView(this)
             tv.text = label
             tv.textSize = 13f
+            tv.isSingleLine = true
             tv.setPadding(dp(12), dp(6), dp(12), dp(6))
             val sel = id == cat
             tv.isSelected = sel
@@ -1697,7 +1834,7 @@ class SettingsActivity : AppCompatActivity() {
         llPalettes.removeAllViews()
         val c = Skin.colors(this)
         if (cat == "attrs") return        // 「属性设置」时整张配色卡隐藏
-        val list = Palettes.all.filter { it.group == cat }
+        val list = if (cat == "art") listOf(LeatherTheme.PAL, TianshuiTheme.PAL) else Palettes.all.filter { it.group == cat }
         // 懒建：默认只建前 20 行，其余点「显示全部」
         val shown = if (palShowAll) list else list.take(20)
         for (p in shown) llPalettes.addView(palRow(p, c))
@@ -1758,7 +1895,13 @@ class SettingsActivity : AppCompatActivity() {
         row.setOnClickListener {
             // 原地换肤：不 recreate()，滚动位置保持不变，只有颜色变
             val keepY = pageTheme.scrollY
+            val oldArt = if (store.themeId == LeatherTheme.ID || store.themeId == TianshuiTheme.ID) store.themeId else null
+            val newArt = if (id == LeatherTheme.ID || id == TianshuiTheme.ID) id else null
             store.themeId = id
+            if (oldArt != newArt) {
+                recreate()
+                return@setOnClickListener
+            }
             applyLook()
             buildCatChips()
             renderPalettes()
@@ -1869,7 +2012,9 @@ class SettingsActivity : AppCompatActivity() {
 
     /** 程序化设置模型文字：不触发 AutoComplete 过滤（保留完整下拉清单） */
     private fun setModelTextQuiet(v: String) {
+        suppressModelText = true
         (etModel as? android.widget.AutoCompleteTextView)?.setText(v, false) ?: etModel.setText(v)
+        suppressModelText = false
     }
 
     /** 模型下拉：内置模型 + 用户手动添加的新模型（点一下 / 聚焦展开完整清单） */
@@ -1885,6 +2030,15 @@ class SettingsActivity : AppCompatActivity() {
         }
         ac.setOnClickListener { showModels() }
         ac.setOnFocusChangeListener { _, has -> if (has) showModels() }
+        ac.setOnItemClickListener { parent, _, position, _ ->
+            val picked = parent?.getItemAtPosition(position)?.toString().orEmpty()
+            if (picked.isNotBlank()) {
+                ac.setText(picked, false)
+                ac.setSelection(ac.text.length)
+                val mid = TtsProviders.modelIdOf(picked)
+                if (mid.isNotBlank()) store.lastModel = mid
+            }
+        }
     }
 
     /** 「添加模型」：把新模型 ID 加入当前厂商的模型下拉列表并选中 */
@@ -1926,9 +2080,15 @@ class SettingsActivity : AppCompatActivity() {
         val models = TtsProviders.modelsOf(providerId, store.customModels(providerId))
         val saved = store.lastModel
         val model = if (saved.isNotBlank() && saved in models) saved else models.firstOrNull().orEmpty()
+        shownProviderId = providerId
         // 自定义渠道没有预设模型 → 保留用户已填的，别把输入框清空
         if (model.isNotEmpty() || models.isEmpty()) {
-            if (models.isNotEmpty() || saved.isBlank()) setModelTextQuiet(model)
+            if (models.isNotEmpty() || saved.isBlank()) {
+                setModelTextQuiet(model)
+                if (model.isNotBlank()) store.lastModel = model
+            }
+        } else if (saved.isNotBlank()) {
+            store.lastModel = saved
         }
         etModel.hint = if (models.isEmpty()) getString(R.string.hint_model_provider) else getString(R.string.hint_model_default)
 

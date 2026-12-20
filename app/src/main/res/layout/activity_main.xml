@@ -383,13 +383,29 @@
                 android:layout_marginTop="2dp"
                 android:text="@string/label_result" />
 
-            <TextView
-                android:id="@+id/tvResultInfo"
+            <FrameLayout
+                android:id="@+id/resultInfoWrap"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textColor="@color/txt"
-                android:textSize="14sp" />
+                android:layout_marginTop="4dp">
+
+                <TextView
+                    android:id="@+id/tvResultInfo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/txt"
+                    android:textSize="14sp" />
+
+                <!-- 骰子图标的透明点击热区（44dp ≥ 视觉，位置随文字中 🎲 动态对齐） -->
+                <View
+                    android:id="@+id/btnResultSeed"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:visibility="gone" />
+            </FrameLayout>
 
             <HorizontalScrollView
                 android:layout_width="match_parent"

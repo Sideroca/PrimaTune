@@ -25,7 +25,7 @@ object OpenAiCompatTts {
         cfg: TtsProviders.Cfg = TtsProviders.Cfg(),
         rate: Double = 1.0,                      // 语速：OpenAI 兼容端点是 speed
         volume: Int = 50,                        // 音量：目前只有阶跃用（扩展参数 volume）
-        seed: Int? = null                        // 自定义渠道：填了才发（服务认就用）
+        seed: Long? = null                        // 自定义渠道：填了才发（服务认就用）
     ): Cancellable {
         val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
         val th = Thread {

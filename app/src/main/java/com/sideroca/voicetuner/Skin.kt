@@ -36,11 +36,15 @@ object Skin {
          *  依据伊顿面积比——**大面积宜降彩度**，故取"中间调"：色相不动、彩度夹在 0.55~0.92、明度 0.44。
          *  只对《规范》⑭ 列入的 26 套浅色传统色生效；其余配色沿用 accent。 */
         val sel: Int = acc,
-        val ball: Int = acc, val spark: Int = acc, val sparkBg: Int = 0
+        val ball: Int = acc, val spark: Int = acc, val sparkBg: Int = 0,
+        /** 非空表示该主题带独立材质渲染（目前仅 K5 皮革主题） */
+        val art: String? = null
     ) {
-        /** 按钮上的文字颜色（亮底自动切深字） */
+        /** 按钮上的文字颜色（亮底自动切深字；K5 皮革主题的按钮是深色底，固定浅字） */
         val onAcc: Int =
-            if (0.299f * Color.red(acc) + 0.587f * Color.green(acc) + 0.114f * Color.blue(acc) > 160f) 0xFF11151C.toInt()
+            if (art == LeatherTheme.ID) 0xFFF5EEE2.toInt()
+            else if (art == TianshuiTheme.ID) 0xFFF8FDFD.toInt()
+            else if (0.299f * Color.red(acc) + 0.587f * Color.green(acc) + 0.114f * Color.blue(acc) > 160f) 0xFF11151C.toInt()
             else Color.WHITE
 
         companion object {
@@ -106,13 +110,41 @@ object Skin {
      */
     fun colors(ctx: Context, mainPage: Boolean = ctx is MainActivity): Colors {
         val store = Store(ctx)
-        val p = Palettes.byId(store.themeId)
         val pct = if (mainPage) store.cardAlphaMain else store.cardAlphaPage
+        if (store.themeId == LeatherTheme.ID) return LeatherTheme.colors(pct)
+        if (store.themeId == TianshuiTheme.ID) return TianshuiTheme.colors(pct)
+        val p = Palettes.byId(store.themeId)
         return if (p == null) Colors.original(pct) else Colors.of(p, pct)
     }
 
     /** 窗口级：底色 + 系统栏（含状态栏图标明暗） */
     fun applyWindow(a: Activity, c: Colors) {
+        if (c.art == LeatherTheme.ID) {
+            a.window.setBackgroundDrawable(
+                LeatherDrawable(a, LeatherTheme.Style.BG, 0f, 100, false, 0)
+            )
+            @Suppress("DEPRECATION")
+            run {
+                a.window.statusBarColor = Color.TRANSPARENT
+                a.window.navigationBarColor = LeatherTheme.BG_FALLBACK
+            }
+            val ic = WindowInsetsControllerCompat(a.window, a.window.decorView)
+            ic.isAppearanceLightStatusBars = false
+            ic.isAppearanceLightNavigationBars = false
+            return
+        }
+        if (c.art == TianshuiTheme.ID) {
+            a.window.setBackgroundDrawable(ColorDrawable(TianshuiTheme.BG))
+            @Suppress("DEPRECATION")
+            run {
+                a.window.statusBarColor = Color.TRANSPARENT
+                a.window.navigationBarColor = TianshuiTheme.BG
+            }
+            val ic = WindowInsetsControllerCompat(a.window, a.window.decorView)
+            ic.isAppearanceLightStatusBars = true
+            ic.isAppearanceLightNavigationBars = true
+            return
+        }
         a.window.setBackgroundDrawable(ColorDrawable(c.bg))
         @Suppress("DEPRECATION")
         run {
@@ -232,18 +264,34 @@ object Skin {
 
     private fun repaintBg(v: View, c: Colors, d: Float) {
         // 自绘/自带底色的按钮：打 tag「bg:keep」让换肤别碰它（文本仍按角色着色）
-        if (v.tag == "bg:keep") return
-        val gd = v.background as? GradientDrawable ?: return
-        // 按「圆角半径」识别角色（不依赖渐变方向——纯色形状的渐变方向字段也可能非空）
-        val r = gd.cornerRadius
+        val leather = v.background as? K5Drawable
+        if (v.tag == "bg:keep" && leather == null) return
         var role = 0
-        when {
-            near(r, 12f * d) -> role = R.drawable.bg_btn_primary
-            near(r, 14f * d) -> role = R.drawable.bg_card
-            near(r, 100f * d) -> role = R.drawable.bg_chip
-            near(r, 10f * d) -> role = if (roleCache[v] == "row") R.drawable.bg_row else R.drawable.bg_btn
+        if (leather != null) {
+            role = leather.srcRole
+        } else {
+            val gd = v.background as? GradientDrawable ?: return
+            // 按「圆角半径」识别角色（不依赖渐变方向——纯色形状的渐变方向字段也可能非空）
+            val r = gd.cornerRadius
+            when {
+                near(r, 12f * d) -> role = R.drawable.bg_btn_primary
+                near(r, 14f * d) -> role = R.drawable.bg_card
+                near(r, 100f * d) -> role = R.drawable.bg_chip
+                near(r, 10f * d) -> role = if (roleCache[v] == "row") R.drawable.bg_row else R.drawable.bg_btn
+            }
+            if (role == 0) role = matchByConstantState(v, gd)
         }
-        if (role == 0) role = matchByConstantState(v, gd)
+        if (role == 0) return
+        if (c.art == LeatherTheme.ID || c.art == TianshuiTheme.ID) {
+            val art = if (c.art == LeatherTheme.ID)
+                LeatherTheme.fromRole(v.context, role, v.isSelected, c.cardAlphaPct)
+            else
+                TianshuiTheme.fromRole(v.context, role, v.isSelected, c.cardAlphaPct)
+            if (art != null) {
+                v.background = art
+                return
+            }
+        }
         val sel = v.isSelected
         when (role) {
             R.drawable.bg_btn_primary -> v.background =
@@ -283,19 +331,25 @@ object Skin {
     private fun near(a: Float, b: Float): Boolean = a > 0f && abs(a - b) <= 2.5f
 
     /** 供页面代码复用的形状（radiusDp / strokeDp 以 dp 计） */
-    fun shapeDp(ctx: Context, fill: Int, stroke: Int?, radiusDp: Float, alphaPct: Int = 100, strokeDp: Float = 1f): GradientDrawable {
+    fun shapeDp(ctx: Context, fill: Int, stroke: Int?, radiusDp: Float, alphaPct: Int = 100, strokeDp: Float = 1f): Drawable {
+        LeatherTheme.shapeFromColors(ctx, fill, stroke, radiusDp, alphaPct, strokeDp)?.let { return it }
+        TianshuiTheme.shapeFromColors(ctx, fill, stroke, radiusDp, alphaPct, strokeDp)?.let { return it }
         val d = ctx.resources.displayMetrics.density
         return shape(fill, stroke, radiusDp * d, alphaPct, strokeDp * d)
     }
 
     /** 卡片式填充（**只让填充随浓度变淡、描边保持**）—— 供页面代码复用（例：主页「生成」按钮跟「卡片浓度」） */
-    fun cardFillDp(ctx: Context, fill: Int, stroke: Int?, radiusDp: Float, alphaPct: Int, strokeDp: Float): GradientDrawable {
+    fun cardFillDp(ctx: Context, fill: Int, stroke: Int?, radiusDp: Float, alphaPct: Int, strokeDp: Float): Drawable {
+        LeatherTheme.shapeFromColors(ctx, fill, stroke, radiusDp, alphaPct, strokeDp)?.let { return it }
+        TianshuiTheme.shapeFromColors(ctx, fill, stroke, radiusDp, alphaPct, strokeDp)?.let { return it }
         val d = ctx.resources.displayMetrics.density
         return cardShape(fill, stroke, radiusDp * d, alphaPct, strokeDp * d)
     }
 
     /** 弹窗面板：卡片色圆角底板 + 轻描边，四周留外距（窗口内容按同样边距内缩） */
     fun dialogPanel(ctx: Context, c: Colors): Drawable {
+        if (c.art == LeatherTheme.ID) return LeatherTheme.dialogPanel(ctx, c)
+        if (c.art == TianshuiTheme.ID) return TianshuiTheme.dialogPanel(ctx, c)
         val d = ctx.resources.displayMetrics.density
         val panel = shape(c.card, c.line, 18f * d, 100, d)
         return InsetDrawable(panel, (24 * d).toInt(), (20 * d).toInt(), (24 * d).toInt(), (20 * d).toInt())

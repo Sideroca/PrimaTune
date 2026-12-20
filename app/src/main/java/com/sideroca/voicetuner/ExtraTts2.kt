@@ -131,7 +131,7 @@ object ExtraTts2 {
     // ------------------------------------------------------------ MiMo（messages 形状）
     fun mimo(
         baseUrl: String, apiKey: String, model: String, text: String, cb: SynthCallback,
-        instruction: String? = null, voice: String = "", seed: Int? = null
+        instruction: String? = null, voice: String = "", seed: Long? = null
     ): Cancellable {
         val url = baseUrl.trimEnd('/') + "/chat/completions"
         val body = JSONObject().apply {

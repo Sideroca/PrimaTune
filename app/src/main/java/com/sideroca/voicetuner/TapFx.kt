@@ -44,33 +44,38 @@ object TapFx {
     ) {
         installRipple(v, accent)
         val d = v.resources.displayMetrics.density
-        val sink = 1f * d
+        val sink = (if (primary) 2.4f else 1.4f) * d
+        val pressScale = if (primary) 0.985f else 0.975f
         v.setOnTouchListener { view, e ->
+            val k5 = LeatherTheme.isActive(view.context)
+            // K5 主题只保留白色水波，不再移动文字/缩放（避免“文字被按下去”的简陋感）
+            if (k5) return@setOnTouchListener false
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    if (primary) {
-                        view.animate().translationY(sink).setDuration(90)
-                            .setInterpolator(DecelerateInterpolator()).start()
-                    }
+                    // 所有按钮都学“保存全部设置”的拟物下沉：按下缩一点、下沉 1~2dp
+                    view.animate().cancel()
+                    view.animate().translationY(sink)
+                        .scaleX(pressScale).scaleY(pressScale)
+                        .setDuration(80)
+                        .setInterpolator(DecelerateInterpolator()).start()
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (primary) {
-                        view.animate().translationY(0f).setDuration(150)
-                            .setInterpolator(OvershootInterpolator(1.6f)).start()
-                    }
-                    val r = root ?: rootAtTouch?.invoke()
-                    if (r != null) {
-                        val a = IntArray(2); view.getLocationInWindow(a)
-                        val b = IntArray(2); r.getLocationInWindow(b)
-                        // ⚠️ 星点颜色**按下这一刻现取**（不用闭包里捕获的 accent）——否则换主题后它还是旧色
-                        spark(r, a[0] - b[0] + e.x, a[1] - b[1] + e.y, Skin.colors(view.context).acc)
+                    view.animate().translationY(0f).scaleX(1f).scaleY(1f)
+                        .setDuration(170)
+                        .setInterpolator(OvershootInterpolator(1.5f)).start()
+                    if (!k5) {
+                        val r = root ?: rootAtTouch?.invoke()
+                        if (r != null) {
+                            val a = IntArray(2); view.getLocationInWindow(a)
+                            val b = IntArray(2); r.getLocationInWindow(b)
+                            spark(r, a[0] - b[0] + e.x, a[1] - b[1] + e.y, Skin.colors(view.context).acc)
+                        }
                     }
                 }
                 MotionEvent.ACTION_CANCEL -> {
-                    if (primary) {
-                        view.animate().translationY(0f).setDuration(150)
-                            .setInterpolator(OvershootInterpolator(1.6f)).start()
-                    }
+                    view.animate().translationY(0f).scaleX(1f).scaleY(1f)
+                        .setDuration(150)
+                        .setInterpolator(OvershootInterpolator(1.5f)).start()
                 }
             }
             false
@@ -87,8 +92,14 @@ object TapFx {
      * 否则水波里写死的是"装上那一刻"的主题色，换主题后不会跟着变（用户 2026-10-06 报的 bug）。
      */
     fun retintRipple(v: View, accent: Int) {
-        val color = (accent and 0x00FFFFFF) or (0x33 shl 24)          // accent @20%
         val mask = v.background?.constantState?.newDrawable()?.mutate() // 水波裁成按钮圆角形状
+        if (LeatherTheme.isActive(v.context)) {
+            // K5 独立主题：用白色水波做按压反馈（和首页音色选择一致），不要星点/下沉
+            val white = (0xFFFFFFFF.toInt() and 0x00FFFFFF) or (0x3A shl 24)
+            v.foreground = RippleDrawable(ColorStateList.valueOf(white), null, mask)
+            return
+        }
+        val color = (accent and 0x00FFFFFF) or (0x33 shl 24)          // accent @20%
         v.foreground = RippleDrawable(ColorStateList.valueOf(color), null, mask)
     }
 
@@ -103,7 +114,8 @@ object TapFx {
                 MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y }
                 MotionEvent.ACTION_UP -> {
                     val slop = 22f * view.resources.displayMetrics.density
-                    if (kotlin.math.hypot(e.x - downX, e.y - downY) < slop) {
+                    if (!LeatherTheme.isActive(view.context) &&
+                        kotlin.math.hypot(e.x - downX, e.y - downY) < slop) {
                         spark(view, e.x, e.y, accent())
                     }
                 }

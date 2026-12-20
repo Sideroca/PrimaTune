@@ -27,7 +27,7 @@ object ExtraTts {
     fun eleven(
         baseUrl: String, apiKey: String, voice: String, model: String,
         text: String, stability: Double, similarity: Double, cb: SynthCallback,
-        rate: Double = 1.0, seed: Int? = null
+        rate: Double = 1.0, seed: Long? = null
     ): Cancellable {
         val v = voice.ifBlank { "21m00Tcm4TlvDq8ikWAM" }        // 官方公开示例音色 Rachel
         val url = baseUrl.trimEnd('/') + "/v1/text-to-speech/" + v + "?output_format=pcm_24000"   // 它没有 wav 容器 → 要裸 PCM，本地套头（无损）"
@@ -99,7 +99,7 @@ object ExtraTts {
     fun fish(
         baseUrl: String, apiKey: String, voice: String, text: String, cb: SynthCallback,
         model: String = "", rate: Double = 1.0, volume: Int = 50, extra: JSONObject? = null,
-        instruction: String? = null, seed: Int? = null, format: String = "wav"
+        instruction: String? = null, seed: Long? = null, format: String = "wav"
     ): Cancellable {
         val url = baseUrl.trimEnd('/') + "/v1/tts"
         // 官方 prosody：speed 0.5~2.0（正好对上我们的语速 0.5~2.0）、volume -20~20（我们的 0~100 线性映射）
@@ -116,25 +116,22 @@ object ExtraTts {
             .trim()
             .take(120)
         val isS1 = model.trim().lowercase().startsWith("s1")
-        val bodyText = if (cue.isEmpty()) text else {
-            if (isS1) {
-                // S1 只认固定标签；把中文指令粗略映射到官方固定情绪名，识别不到就不加提示
-                val t = cue.lowercase()
-                val tag = when {
-                    listOf("开心", "高兴", "愉快", "欢快", "笑意", "happy", "cheerful").any { t.contains(it) } -> "happy"
-                    listOf("悲伤", "难过", "低落", "忧郁", "sad").any { t.contains(it) } -> "sad"
-                    listOf("愤怒", "生气", "angry").any { t.contains(it) } -> "angry"
-                    listOf("兴奋", "激动", "热情", "excited").any { t.contains(it) } -> "excited"
-                    listOf("惊讶", "惊喜", "surprised").any { t.contains(it) } -> "surprised"
-                    listOf("害怕", "恐惧", "scared", "fearful").any { t.contains(it) } -> "scared"
-                    listOf("厌恶", "disgusted").any { t.contains(it) } -> "disgusted"
-                    listOf("平静", "冷静", "沉稳", "理性", "从容", "calm", "serious").any { t.contains(it) } -> "calm"
-                    else -> null
-                }
-                if (tag == null) text else "($tag) $text"
-            } else {
-                "[$cue] $text"
-            }
+        // 只注入官方固定情绪短标签；未识别到就绝不把整段自然语言指令塞进正文（否则会被朗读）
+        val t = cue.lowercase()
+        val tag = when {
+            listOf("开心", "高兴", "愉快", "欢快", "笑意", "happy", "cheerful").any { t.contains(it) } -> "happy"
+            listOf("悲伤", "难过", "低落", "忧郁", "sad").any { t.contains(it) } -> "sad"
+            listOf("愤怒", "生气", "angry").any { t.contains(it) } -> "angry"
+            listOf("兴奋", "激动", "热情", "excited").any { t.contains(it) } -> "excited"
+            listOf("惊讶", "惊喜", "surprised").any { t.contains(it) } -> "surprised"
+            listOf("害怕", "恐惧", "scared", "fearful").any { t.contains(it) } -> "scared"
+            listOf("厌恶", "disgusted").any { t.contains(it) } -> "disgusted"
+            listOf("低语", "耳语", "whisper").any { t.contains(it) } -> "whisper"
+            listOf("平静", "冷静", "沉稳", "理性", "从容", "calm", "serious").any { t.contains(it) } -> "calm"
+            else -> null
+        }
+        val bodyText = if (cue.isEmpty() || tag == null) text else {
+            if (isS1) "($tag) $text" else "[$tag] $text"
         }
         val body = JSONObject().apply {
             put("text", bodyText)

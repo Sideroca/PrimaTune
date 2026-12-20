@@ -517,7 +517,7 @@ class AlarmService : Service() {
         val latch = CountDownLatch(1); var ok = false; var err: String? = null
         val req = SynthRequest(
             apiKey = "", workspace = store.workspace, model = cfg.model.ifBlank { store.lastModel }, voice = cfg.voiceId,
-            text = text, instruction = null, rate = 1.0, pitch = 1.0, volume = 50, seed = 0,
+            text = text, instruction = null, rate = 1.0, pitch = 1.0, volume = 50, seed = 0L,
             format = "wav", sampleRate = 24000, bitRate = null, languageHints = null,
             hotFixJson = null, extraJson = null, ssml = false
         )

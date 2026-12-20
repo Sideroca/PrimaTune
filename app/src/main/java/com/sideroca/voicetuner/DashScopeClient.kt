@@ -28,7 +28,7 @@ data class SynthRequest(
     val rate: Double,
     val pitch: Double,
     val volume: Int,
-    val seed: Int,
+    val seed: Long,
     val format: String,       // wav / mp3
     val sampleRate: Int,
     val bitRate: Int?,        // 仅 opus 需要
