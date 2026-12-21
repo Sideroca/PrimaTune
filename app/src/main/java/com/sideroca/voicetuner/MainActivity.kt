@@ -1992,7 +1992,8 @@ class MainActivity : AppCompatActivity() {
                         s?.let { store.trLastSource = it }
                         transVersions.clear()
                         pendingTranslations.clear()
-                        pendingTranslations.add(out)
+                        pendingTranslations.add(text)          // 保留原文作为一版
+                        if (out.trim() != text.trim()) pendingTranslations.add(out)
                         etText.setText(out)
                         tvStatus.text = getString(R.string.trans_done, t)
                     } else {
@@ -2014,7 +2015,12 @@ class MainActivity : AppCompatActivity() {
                         transVersions.clear()
                         transVersions.addAll(map.values)
                         pendingTranslations.clear()
-                        pendingTranslations.addAll(map.values)
+                        pendingTranslations.add(text)          // 原文也作为一版
+                        for (v in map.values) {
+                            if (v.trim() != text.trim() && pendingTranslations.none { it.trim() == v.trim() }) {
+                                pendingTranslations.add(v)
+                            }
+                        }
                         etText.setText(transVersions.joinToString("\n"))
                         tvStatus.text = getString(R.string.trans_multi_done, map.keys.joinToString(" · "))
                     }
@@ -2180,7 +2186,8 @@ class MainActivity : AppCompatActivity() {
                     transVersions.clear()          // 整段替换 = 退出多译版模式
                     if (translate) {
                         pendingTranslations.clear()
-                        pendingTranslations.add(out)
+                        pendingTranslations.add(text)          // 原文也保留一版
+                        if (out.trim() != text.trim()) pendingTranslations.add(out)
                     }
                     etText.setText(out)
                     tvStatus.text = if (translate) getString(R.string.llm_trans_done, store.trTarget) else getString(R.string.llm_polish_done)
@@ -4254,9 +4261,10 @@ class MainActivity : AppCompatActivity() {
         row.addView(detail)
 
         // 多版译文：只在记录展开时显示，不参与播放
-        val transLine: TextView? = if (take.translations.isNotEmpty()) {
+        val otherVersions = take.translations.filter { it.trim() != take.text.trim() }
+        val transLine: TextView? = if (otherVersions.isNotEmpty()) {
             TextView(this).apply {
-                text = "译文：\n" + take.translations.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
+                text = "其他译文：\n" + otherVersions.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
                 setTextColor(cDim)
                 textSize = recScale(REC_META_BASE)
                 setPadding(0, 0, dp(12), dp(4))

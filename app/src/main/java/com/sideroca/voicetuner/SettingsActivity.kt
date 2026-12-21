@@ -1544,9 +1544,10 @@ class SettingsActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(2f) }
             // 多版译文：只在记录展开时显示，不参与播放
-            val tr2: TextView? = if (t.translations.isNotEmpty()) {
+            val otherVersions2 = t.translations.filter { it.trim() != t.text.trim() }
+            val tr2: TextView? = if (otherVersions2.isNotEmpty()) {
                 TextView(this).apply {
-                    text = "译文：\n" + t.translations.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
+                    text = "其他译文：\n" + otherVersions2.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
                     setTextColor(c.dim)
                     textSize = recScale(REC_META_BASE)
                     visibility = View.GONE
