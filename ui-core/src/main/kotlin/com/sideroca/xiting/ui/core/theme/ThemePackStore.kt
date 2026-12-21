@@ -121,7 +121,7 @@ object ThemePackStore {
         for (p in listed) {
             if (!p.startsWith("$LAYOUTS_DIR/") || !p.endsWith(".json")) continue
             val parts = p.split('/')
-            if (parts.size != 4) throw IOException("bad layout path: $p")
+            if (parts.size != 3) throw IOException("bad layout path: $p")
             val pageId = parts[1]
             val profileId = parts[2].removeSuffix(".json")
             requireSafeId(pageId, "pageId")

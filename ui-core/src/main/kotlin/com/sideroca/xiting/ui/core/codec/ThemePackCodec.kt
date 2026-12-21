@@ -3,8 +3,9 @@ package com.sideroca.xiting.ui.core.codec
 import com.sideroca.xiting.ui.core.model.AnchorSpec
 import com.sideroca.xiting.ui.core.model.BackgroundSpec
 import com.sideroca.xiting.ui.core.model.FillSpec
-import com.sideroca.xiting.ui.core.model.FitMode
+import com.sideroca.xiting.ui.core.model.HitSpec
 import com.sideroca.xiting.ui.core.model.HorizontalAnchor
+import com.sideroca.xiting.ui.core.model.HostKind
 import com.sideroca.xiting.ui.core.model.IconOverride
 import com.sideroca.xiting.ui.core.model.IconSpec
 import com.sideroca.xiting.ui.core.model.ImageFit
@@ -124,8 +125,8 @@ object ThemePackCodec {
 
     fun encodeTheme(t: ThemeTokens): JsonValue.Obj = jsonObject(
         "paletteRef" to t.paletteRef?.let { jsonString(it) },
-        "colors" to jsonObject(t.colors.entries.map { it.key to jsonString(colorToHex(it.value)) }.toTypedArray()),
-        "derived" to jsonObject(t.derived.entries.map { it.key to jsonString(colorToHex(it.value)) }.toTypedArray()),
+        "colors" to jsonObject(t.colors.entries.map { it.key to jsonString(colorToHex(it.value)) }),
+        "derived" to jsonObject(t.derived.entries.map { it.key to jsonString(colorToHex(it.value)) }),
         "shapeDefaults" to jsonObject(
             "cardRadius" to t.shapeDefaults.cardRadius?.let { jsonNumber(it) },
             "btnRadius" to t.shapeDefaults.btnRadius?.let { jsonNumber(it) },
@@ -133,9 +134,7 @@ object ThemePackCodec {
             "solidBtn" to t.shapeDefaults.solidBtn?.let { jsonBool(it) },
         ),
         "fontFamily" to t.fontFamily?.let { jsonString(it) },
-        "animationDefaults" to jsonObject(
-            t.animationDefaults.entries.map { it.key to jsonNumber(it.value) }.toTypedArray()
-        ),
+        "animationDefaults" to jsonObject(t.animationDefaults.entries.map { it.key to jsonNumber(it.value) }),
     )
 
     fun decodeTheme(v: JsonValue): ThemeTokens {
@@ -166,7 +165,7 @@ object ThemePackCodec {
         "name" to jsonString(p.name),
         "extends" to p.extends?.let { jsonString(it) },
         "background" to p.background?.let { encodeBackground(it) },
-        "overrides" to jsonObject(p.overrides.entries.map { it.key to encodeNodeOverride(it.value) }.toTypedArray()),
+        "overrides" to jsonObject(p.overrides.entries.map { it.key to encodeNodeOverride(it.value) }),
         "extraDecorNodes" to jsonArray(p.extraDecorNodes.map { encodeNodeDef(it) }),
         "hidden" to jsonStrings(p.hidden),
     )
@@ -199,7 +198,7 @@ object ThemePackCodec {
         return BackgroundSpec(
             color = o.optString("color")?.let { parseColor(it) },
             asset = o.optString("asset"),
-            fit = enumOr(o.optString("fit"), ImageFit.COVER) { ImageFit.valueOf(it.uppercase(Locale.US)) },
+            fit = enumOrNull<ImageFit>(o.optString("fit")) ?: ImageFit.COVER,
         )
     }
 
@@ -252,7 +251,7 @@ object ThemePackCodec {
             offsetY = o.optFloat("offsetY"),
             fontSize = o.optFloat("fontSize"),
             color = o.optString("color")?.let { parseColor(it) },
-            align = o.optString("align")?.let { enumOr(null, null) { TextAlign.valueOf(it.uppercase(Locale.US)) } },
+            align = enumOrNull<TextAlign>(o.optString("align")),
             maxLines = o.optInt("maxLines"),
             autoShrink = o.optBool("autoShrink"),
             visible = o.optBool("visible"),
@@ -304,7 +303,7 @@ object ThemePackCodec {
             offsetY = o.optFloat("offsetY") ?: 0f,
             fontSize = o.optFloat("fontSize") ?: 14f,
             color = o.optString("color")?.let { parseColor(it) } ?: 0xFF1F2329.toInt(),
-            align = enumOr(o.optString("align"), TextAlign.CENTER) { TextAlign.valueOf(it.uppercase(Locale.US)) },
+            align = enumOrNull<TextAlign>(o.optString("align")) ?: TextAlign.CENTER,
             maxLines = o.optInt("maxLines") ?: 1,
             autoShrink = o.optBool("autoShrink") ?: false,
             visible = o.optBool("visible") ?: true,
@@ -361,9 +360,8 @@ object ThemePackCodec {
         val o = v as? JsonValue.Obj ?: throw JsonException("node def must be object")
         return NodeDef(
             id = o.optString("id") ?: throw JsonException("node.id missing"),
-            type = enumOr(o.optString("type"), null) { NodeType.valueOf(it.uppercase(Locale.US)) }
-                ?: throw JsonException("node.type missing"),
-            layer = enumOr(o.optString("layer"), Layer.CONTENT) { Layer.valueOf(it.uppercase(Locale.US)) },
+            type = enumOrNull<NodeType>(o.optString("type")) ?: throw JsonException("node.type missing"),
+            layer = enumOrNull<Layer>(o.optString("layer")) ?: Layer.CONTENT,
             parentId = o.optString("parentId"),
             behaviorId = o.optString("behaviorId"),
             defaultGeometry = o.optObj("geometry")?.let { decodeRect(it) } ?: throw JsonException("node.geometry missing"),
@@ -376,21 +374,12 @@ object ThemePackCodec {
             lockedDefault = o.optBool("lockedDefault") ?: false,
             selectable = o.optBool("selectable") ?: false,
             editable = o.optBool("editable") ?: false,
-            hostKind = o.optString("hostKind")?.let { enumOr(it, null) { HostKindCodec.valueOf(it.uppercase(Locale.US)) } },
-            hit = o.optObj("hit")?.let { decodeHit(it) } ?: HitSpecCodec.default,
+            hostKind = enumOrNull<HostKind>(o.optString("hostKind")),
+            hit = o.optObj("hit")?.let { decodeHit(it) } ?: HitSpec(),
             templateId = o.optString("templateId"),
             childIds = o.optArr("childIds")?.items?.map { it.asStringOrNull() ?: throw JsonException("childId must string") }.orEmpty(),
             anchor = o.optObj("anchor")?.let { decodeAnchor(it) },
         )
-    }
-
-    // aliases to keep NodeDef decoder readable without extra imports
-    private object HostKindCodec {
-        fun valueOf(s: String) = com.sideroca.xiting.ui.core.model.HostKind.valueOf(s)
-    }
-
-    private object HitSpecCodec {
-        val default = com.sideroca.xiting.ui.core.model.HitSpec()
     }
 
     private fun encodeRect(r: UiRect): JsonValue.Obj = jsonObject(
@@ -501,7 +490,7 @@ object ThemePackCodec {
             )
             "image" -> FillSpec.Image(
                 asset = o.optString("asset") ?: throw JsonException("image.asset missing"),
-                fit = enumOr(o.optString("fit"), ImageFit.COVER) { ImageFit.valueOf(it.uppercase(Locale.US)) },
+                fit = enumOrNull<ImageFit>(o.optString("fit")) ?: ImageFit.COVER,
             )
             else -> throw JsonException("unknown fill type '$t'")
         }
@@ -558,8 +547,8 @@ object ThemePackCodec {
     private fun decodeAnchor(v: JsonValue): AnchorSpec {
         val o = v as? JsonValue.Obj ?: throw JsonException("anchor must be object")
         return AnchorSpec(
-            horizontal = enumOr(o.optString("horizontal"), HorizontalAnchor.LEFT) { HorizontalAnchor.valueOf(it.uppercase(Locale.US)) },
-            vertical = enumOr(o.optString("vertical"), VerticalAnchor.TOP) { VerticalAnchor.valueOf(it.uppercase(Locale.US)) },
+            horizontal = enumOrNull<HorizontalAnchor>(o.optString("horizontal")) ?: HorizontalAnchor.LEFT,
+            vertical = enumOrNull<VerticalAnchor>(o.optString("vertical")) ?: VerticalAnchor.TOP,
             marginLeft = o.optFloat("marginLeft") ?: 0f,
             marginTop = o.optFloat("marginTop") ?: 0f,
             marginRight = o.optFloat("marginRight") ?: 0f,
@@ -567,12 +556,6 @@ object ThemePackCodec {
         )
     }
 
-    private fun <T> enumOr(raw: String?, fallback: T?, parse: (String) -> T): T? {
-        if (raw == null) return fallback
-        return try {
-            parse(raw)
-        } catch (_: IllegalArgumentException) {
-            fallback
-        }
-    }
+    private inline fun <reified T : Enum<T>> enumOrNull(raw: String?): T? =
+        raw?.let { runCatching { enumValueOf<T>(it.uppercase(Locale.US)) }.getOrNull() }
 }

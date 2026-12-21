@@ -11,7 +11,9 @@ sealed interface JsonValue {
     data object Null : JsonValue
 }
 
-fun jsonObject(vararg entries: Pair<String, JsonValue?>): JsonValue.Obj {
+fun jsonObject(vararg entries: Pair<String, JsonValue?>): JsonValue.Obj = jsonObject(entries.asIterable())
+
+fun jsonObject(entries: Iterable<Pair<String, JsonValue?>>): JsonValue.Obj {
     val m = LinkedHashMap<String, JsonValue>()
     for ((k, v) in entries) if (v != null) m[k] = v
     return JsonValue.Obj(m)

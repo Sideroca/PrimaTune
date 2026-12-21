@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://xiting.local/schema/theme-pack.schema.json",
+  "title": "Xiting ThemePack manifest (schemaVersion 1)",
+  "type": "object",
+  "required": ["schemaVersion", "engineVersion", "minEngineVersion", "id", "name", "version", "kind", "files"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "engineVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+" },
+    "minEngineVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+" },
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+$" },
+    "name": { "type": "string" },
+    "version": { "type": "string" },
+    "kind": { "enum": ["full", "theme", "layout"] },
+    "pages": { "type": "array", "items": { "type": "string" } },
+    "createdAt": { "type": ["string", "null"] },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256", "bytes"],
+        "properties": {
+          "path": { "type": "string", "pattern": "^(theme\\.json|layouts/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\.json|assets/.+)$" },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "bytes": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  }
+}
