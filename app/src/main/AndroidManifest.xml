@@ -105,6 +105,18 @@
             android:exported="false"
             android:windowSoftInputMode="stateHidden|adjustNothing" />
 
+        <!-- M1 真实页面预览：引擎版模型页（验证后替换 SettingsActivity 的 pageModel） -->
+        <activity
+            android:name=".EngineModelPageActivity"
+            android:exported="true"
+            android:label="玲珑调音·模型页(引擎)"
+            android:windowSoftInputMode="stateHidden|adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".WelcomeActivity"
             android:exported="false" />
