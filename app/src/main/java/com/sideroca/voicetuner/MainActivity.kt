@@ -752,7 +752,7 @@ class MainActivity : AppCompatActivity() {
         k5Lp(etText, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT, 0, 0, 0, 0)
         etText.background = null
         etText.tag = "bg:keep"
-        etText.setPadding(ks(40f), ks(36f), ks(90f), ks(36f))
+        etText.setPadding(ks(40f), ks(36f), ks(90f) + dp(3), ks(36f))
         etText.textSize = 15.2f
         etText.setTextColor(0xFFF2E9DD.toInt())
         etText.setHintTextColor(0xFF9C8E80.toInt())
@@ -1075,7 +1075,7 @@ class MainActivity : AppCompatActivity() {
         k5Lp(etText, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT, 0, 0, 0, 0)
         etText.background = null
         etText.tag = "bg:keep"
-        etText.setPadding(ks(40f), ks(36f), ks(90f), ks(36f))
+        etText.setPadding(ks(40f), ks(36f), ks(90f) + dp(3), ks(36f))
         etText.textSize = 15.2f
         etText.setTextColor(0xFF33454F.toInt())
         etText.setHintTextColor(0xFF8CA5AE.toInt())
@@ -3402,7 +3402,7 @@ class MainActivity : AppCompatActivity() {
         KeepAliveService.start(this, getString(R.string.keepalive_synth))
         btnGenerate.isEnabled = false
         btnGenerate.alpha = 0.55f
-        btnCancel.visibility = View.VISIBLE
+        btnCancel.visibility = View.GONE
         svRoot.smoothScrollTo(0, 0)
         tvStatus.text = getString(R.string.st_connecting)
 

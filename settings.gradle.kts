@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "PrimaTune"
-include(":app")
+include(":app", ":ui-core", ":ui-android")
