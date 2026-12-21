@@ -986,10 +986,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.svRoot)?.let { sv ->
             sv.setPadding(sv.paddingLeft, 0, sv.paddingRight, sv.paddingBottom)
         }
-        // B 方案：K23 单张固定壁纸铺在视口里（mainRoot），内容层透明，滚动时壁纸不跟着滚
+        // B 方案：纯水墨背景固定在视口；K23 的 UI 透明层随 rootLL 内容一起滚动（气泡/文字不脱节）
         val mainRootV = findViewById<View>(R.id.mainRoot)
         mainRootV?.background = TianshuiTheme.pageBgDrawable(this)
-        rootLL.background = null
+        rootLL.background = TianshuiTheme.uiOverlayDrawable(this)
         findViewById<View>(R.id.svRoot)?.background = null
         rootLL.minimumHeight = resources.displayMetrics.heightPixels
         bindLongPressEdit(rootLL)

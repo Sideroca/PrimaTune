@@ -116,13 +116,16 @@ object TianshuiTheme {
     /** 整页背景：K23 无字底图 + 下方独立的记录页水墨背景（只铺一次，不循环） */
     fun pageBgDrawable(ctx: Context): Drawable = TianshuiPageBgDrawable(ctx)
 
+    /** 可随内容滚动的 K23 UI 透明层（玻璃面板/按钮/胶囊；不含水墨背景） */
+    fun uiOverlayDrawable(ctx: Context): Drawable = TianshuiUiOverlayDrawable(ctx)
+
     /** 设置页固定壁纸（取参考图合成的水墨纸底，居中裁满，不循环） */
     fun settingsBgDrawable(ctx: Context): Drawable = TianshuiSettingsBgDrawable(ctx)
 }
 
 /** 天水碧首页固定壁纸：只用 K23 这一张，铺在视口里不随内容滚动、不接第二张图 */
 class TianshuiPageBgDrawable(context: Context) : Drawable() {
-    private val bmp: Bitmap? = LeatherTheme.tile(context.resources, R.drawable.ts_page_plate)
+    private val bmp: Bitmap? = LeatherTheme.tile(context.resources, R.drawable.ts_pure_bg)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bgPaint = Paint().apply { color = TianshuiTheme.BG }
     private val src = android.graphics.Rect()
@@ -372,6 +375,30 @@ class TianshuiSettingsBgDrawable(context: Context) : Drawable() {
         val sx = (bm.width - cw) / 2; val sy = (bm.height - ch) / 2
         src.set(sx, sy, sx + cw, sy + ch)
         dst.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
+        canvas.drawBitmap(bm, src, dst, paint)
+    }
+
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+    override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+
+class TianshuiUiOverlayDrawable(context: Context) : Drawable() {
+    private val bmp: Bitmap? = LeatherTheme.tile(context.resources, R.drawable.ts_ui_overlay)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val src = android.graphics.Rect()
+    private val dst = android.graphics.RectF()
+
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        val bm = bmp ?: return
+        val w = b.width().toFloat()
+        if (w <= 0f) return
+        val scale = w / bm.width
+        src.set(0, 0, bm.width, bm.height)
+        dst.set(b.left.toFloat(), b.top.toFloat(), b.left + w, b.top + bm.height * scale)
         canvas.drawBitmap(bm, src, dst, paint)
     }
 
