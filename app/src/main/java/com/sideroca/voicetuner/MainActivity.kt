@@ -628,6 +628,11 @@ class MainActivity : AppCompatActivity() {
             btnGenerate.background = ContextCompat.getDrawable(this, R.drawable.bg_btn_primary)
             btnGenerate.setTextColor(0xFFFFFFFF.toInt())
         }
+        // 常态复位：不在生成中时必须恢复为可用 + 不透明（避免残留的 0.55 透明度把常态变浅）
+        if (!busy) {
+            btnGenerate.isEnabled = true
+            btnGenerate.alpha = 1f
+        }
         // ⚠️ 这两个以前只在 bindViews 里刷一次 → 换主题后**留在旧色**（竹青下仍是蓝）→ 现在并入 applyLook。
         // 智能填参：统一用主题 accent 玻璃底 + accent 字
         btnSmartFill.background = glassBg()
