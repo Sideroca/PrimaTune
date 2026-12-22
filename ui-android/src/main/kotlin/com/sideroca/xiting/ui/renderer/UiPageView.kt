@@ -38,6 +38,15 @@ class UiPageView @JvmOverloads constructor(
 
     fun getPage(): ResolvedPage? = page
 
+    fun viewportTransform(): ViewportTransform? {
+        val p = page ?: return null
+        if (width <= 0 || height <= 0) return null
+        return ViewportTransform(
+            p.canvas,
+            Viewport(width.toFloat(), height.toFloat(), fitMode)
+        )
+    }
+
     fun setAssetResolver(resolver: AssetResolver) = scene.setAssetResolver(resolver)
 
     fun setOnNodeClickListener(listener: ((com.sideroca.xiting.ui.core.model.ResolvedNode) -> Unit)?) =

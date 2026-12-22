@@ -4,21 +4,29 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Bundle
 import android.text.InputType
+import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import com.sideroca.xiting.ui.core.codec.Json
+import com.sideroca.xiting.ui.core.codec.ThemePackCodec
 import com.sideroca.xiting.ui.core.layout.LayoutResolver
 import com.sideroca.xiting.ui.core.model.BackgroundSpec
 import com.sideroca.xiting.ui.core.model.CanvasSpec
 import com.sideroca.xiting.ui.core.model.DocumentMetadata
 import com.sideroca.xiting.ui.core.model.FillSpec
 import com.sideroca.xiting.ui.core.model.HostKind
+import com.sideroca.xiting.ui.core.model.LabelOverride
 import com.sideroca.xiting.ui.core.model.LabelSpec
 import com.sideroca.xiting.ui.core.model.LayoutProfile
 import com.sideroca.xiting.ui.core.model.Layer
 import com.sideroca.xiting.ui.core.model.NodeDef
+import com.sideroca.xiting.ui.core.model.NodeOverride
 import com.sideroca.xiting.ui.core.model.NodeType
 import com.sideroca.xiting.ui.core.model.PaintSpec
 import com.sideroca.xiting.ui.core.model.ResolvedNode
@@ -28,7 +36,9 @@ import com.sideroca.xiting.ui.core.model.TextAlign
 import com.sideroca.xiting.ui.core.model.TransformSpec
 import com.sideroca.xiting.ui.core.model.UiDocument
 import com.sideroca.xiting.ui.core.model.UiRect
+import com.sideroca.xiting.ui.renderer.UiPageEditorOverlay
 import com.sideroca.xiting.ui.renderer.UiPageView
+import java.io.File
 import kotlin.math.max
 
 /**
@@ -44,6 +54,14 @@ class EngineModelPageActivity : AppCompatActivity() {
     private var currentTab = "voice"
     private val fields = LinkedHashMap<String, EditText>()
     private val currentNodes = LinkedHashMap<String, NodeDef>()
+    private lateinit var editorOverlay: UiPageEditorOverlay
+    private lateinit var editButton: TextView
+    private lateinit var editTools: LinearLayout
+    private lateinit var modeButton: TextView
+    private var editMode = false
+    private var currentCanvasHeight = 2400f
+    private var currentOverrides: MutableMap<String, NodeOverride> = HashMap()
+    private val overridesByTab = HashMap<String, MutableMap<String, NodeOverride>>()
 
     private fun dp(v: Float): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
@@ -54,6 +72,7 @@ class EngineModelPageActivity : AppCompatActivity() {
         colors = Skin.colors(this)
         Skin.applyWindow(this, colors)
 
+        val root = FrameLayout(this).apply { setBackgroundColor(colors.bg) }
         scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             setBackgroundColor(colors.bg)
@@ -61,36 +80,152 @@ class EngineModelPageActivity : AppCompatActivity() {
         pageView = UiPageView(this).also {
             scroll.addView(it, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        setContentView(scroll)
+        root.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        pageView.setOnNodeClickListener { node -> onNodeClick(node) }
+        editorOverlay = UiPageEditorOverlay(this, pageView).apply {
+            visibility = android.view.View.GONE
+            onNodeRectChanged = { id, rect ->
+                currentOverrides[id] = (currentOverrides[id] ?: NodeOverride()).copy(rect = rect)
+                rebuildCurrentPage()
+            }
+            onLabelOffsetChanged = { id, dx, dy ->
+                val old = currentOverrides[id]
+                val oldLabel = old?.label
+                currentOverrides[id] = (old ?: NodeOverride()).copy(
+                    label = (oldLabel ?: LabelOverride()).copy(offsetX = dx, offsetY = dy)
+                )
+                rebuildCurrentPage()
+            }
+        }
+        pageView.addView(editorOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        val toolbar = buildToolbar()
+        root.addView(toolbar, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
+        ).apply { bottomMargin = dp(18f); leftMargin = dp(10f); rightMargin = dp(10f) })
+        setContentView(root)
+
+        pageView.setOnNodeClickListener { node -> if (!editMode) onNodeClick(node) }
         showTab("voice")
+    }
+
+    private fun buildToolbar(): LinearLayout {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(0xCC1B1F24.toInt())
+            setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
+        }
+        editButton = toolbarText("编辑布局") { toggleEditMode() }
+        bar.addView(editButton, LinearLayout.LayoutParams(0, dp(42f), 1f).apply { rightMargin = dp(4f) })
+        editTools = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = if (editMode) android.view.View.VISIBLE else android.view.View.GONE
+        }
+        modeButton = toolbarText("节点") {
+            editorOverlay.mode = if (editorOverlay.mode == UiPageEditorOverlay.Mode.NODE)
+                UiPageEditorOverlay.Mode.LABEL else UiPageEditorOverlay.Mode.NODE
+            modeButton.text = if (editorOverlay.mode == UiPageEditorOverlay.Mode.NODE) "节点" else "文字"
+            toast(if (editorOverlay.mode == UiPageEditorOverlay.Mode.NODE) "拖动节点位置 / 拖右下角改大小" else "拖动选中节点的文字位置")
+        }
+        editTools.addView(modeButton, LinearLayout.LayoutParams(0, dp(42f), 1f).apply { rightMargin = dp(4f) })
+        editTools.addView(toolbarText("还原") {
+            editorOverlay.selectedId?.let { id ->
+                currentOverrides.remove(id)
+                rebuildCurrentPage()
+                editorOverlay.selectedId = null
+            }
+        }, LinearLayout.LayoutParams(0, dp(42f), 1f).apply { rightMargin = dp(4f) })
+        editTools.addView(toolbarText("保存布局") {
+            persistOverrides(currentTab)
+            toast("布局已保存到本地")
+        }, LinearLayout.LayoutParams(0, dp(42f), 1f))
+        bar.addView(editTools, LinearLayout.LayoutParams(0, dp(42f), 2.2f))
+        return bar
+    }
+
+    private fun toolbarText(text: String, onClick: () -> Unit): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 12.5f
+        gravity = Gravity.CENTER
+        setTextColor(0xFFF4F7FA.toInt())
+        setPadding(dp(6f), 0, dp(6f), 0)
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { onClick() }
+    }
+
+    private fun toggleEditMode() {
+        editMode = !editMode
+        editorOverlay.visibility = if (editMode) android.view.View.VISIBLE else android.view.View.GONE
+        editTools.visibility = if (editMode) android.view.View.VISIBLE else android.view.View.GONE
+        editButton.text = if (editMode) "退出编辑" else "编辑布局"
+        if (!editMode) {
+            persistOverrides(currentTab)
+            editorOverlay.selectedId = null
+        } else {
+            toast("点控件选中；拖动移动；右下角手柄改大小；空白处可滚动")
+        }
     }
 
     private fun showTab(tab: String) {
         currentTab = tab
         colors = Skin.colors(this)
+        currentOverrides = overridesByTab.getOrPut(tab) { loadOverrides(tab) }
         pageView.clearHosts()
         fields.clear()
         currentNodes.clear()
         val y = if (tab == "voice") buildVoicePage() else buildPolishPage()
-        val canvasHeight = max(2400f, y + 180f)
+        currentCanvasHeight = max(2400f, y + 180f)
+        rebuildCurrentPage()
+        editorOverlay.selectedId = null
+    }
+
+    private fun rebuildCurrentPage() {
         val doc = UiDocument(
             metadata = DocumentMetadata(
-                pageId = "settings.model.$tab",
+                pageId = "settings.model.$currentTab",
                 title = "模型与接口",
-                canvas = CanvasSpec(1373f, canvasHeight),
+                canvas = CanvasSpec(1373f, currentCanvasHeight),
             ),
             nodes = LinkedHashMap(currentNodes),
             profiles = linkedMapOf(
                 "default" to LayoutProfile(
                     id = "default", name = "默认布局", extends = null,
                     background = BackgroundSpec(color = colors.bg),
+                    overrides = currentOverrides.toMap(),
                 )
             ),
             defaultProfileId = "default",
         )
         pageView.setPage(LayoutResolver.resolve(doc, "default"))
+    }
+
+    private fun profileFile(tab: String): File = File(filesDir, "ui_engine_model_${tab}_profile.json")
+
+    private fun loadOverrides(tab: String): MutableMap<String, NodeOverride> {
+        val f = profileFile(tab)
+        if (!f.isFile) return HashMap()
+        return runCatching {
+            val p = ThemePackCodec.decodeLayout(Json.parse(f.readText(Charsets.UTF_8)))
+            p.overrides.toMutableMap()
+        }.getOrElse { HashMap() }
+    }
+
+    private fun persistOverrides(tab: String) {
+        runCatching {
+            val profile = LayoutProfile(
+                id = "user", name = "用户布局", extends = "default",
+                overrides = (overridesByTab[tab] ?: currentOverrides).toMap()
+            )
+            profileFile(tab).writeText(Json.stringify(ThemePackCodec.encodeLayout(profile), pretty = true), Charsets.UTF_8)
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        persistOverrides(currentTab)
     }
 
     private fun addText(id: String, x: Float, y: Float, w: Float, h: Float, text: String, size: Float, color: Int, align: TextAlign = TextAlign.LEFT) {
@@ -269,12 +404,14 @@ class EngineModelPageActivity : AppCompatActivity() {
         when {
             b == "tab.voice" -> if (currentTab != "voice") {
                 if (currentTab == "polish") savePolishFields()
+                persistOverrides(currentTab)
                 val sy = scroll.scrollY
                 showTab("voice")
                 scroll.post { scroll.scrollTo(0, sy) }
             }
             b == "tab.polish" -> if (currentTab != "polish") {
                 if (currentTab == "voice") saveVoiceFields()
+                persistOverrides(currentTab)
                 val sy = scroll.scrollY
                 showTab("polish")
                 scroll.post { scroll.scrollTo(0, sy) }
