@@ -127,8 +127,9 @@ class ScopeEditSession(
 
         content.addView(container)
         content.post {
-            cx = content.width / 2f
-            cy = content.height * 0.45f
+            // 直接点选：不再默认显示准星
+            cx = 0f
+            cy = 0f
             refreshHighlight()
             updateHint()
             rebuildBar()
@@ -217,9 +218,7 @@ class ScopeEditSession(
 
     private fun updateHint() {
         topHint.text = when (mode) {
-            MODE_SCAN -> if (candidate == null)
-                "拖准星移动（或点一下定位）；在别处上下滑可滚页面"
-            else "目标：${describe(candidate)} · 点下方「确认选取」"
+            MODE_SCAN -> "点一下任意控件直接选中；空白处上下滑可滚页面"
             MODE_LOCKED -> "已选中：${describe(target)} · 改字/方向键/拖动 实时生效"
             else -> "拖动中：在屏幕上滑动移动${describe(target)}"
         }
@@ -353,18 +352,6 @@ class ScopeEditSession(
                 val row = LinearLayout(act).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER
-                }
-                addPill(row, "确认选取", 14f, true) {
-                    val c = candidate
-                    if (c == null) toast("把准星移到要修改的文字/按钮上")
-                    else {
-                        target = c
-                        mode = MODE_LOCKED
-                        refreshHighlight()
-                        updateHint()
-                        rebuildBar()
-                        scopeView.invalidate()
-                    }
                 }
                 addPill(row, "退出") { finish() }
                 bottomPanel.addView(row, LinearLayout.LayoutParams(
@@ -607,8 +594,11 @@ class ScopeEditSession(
     private fun scrollPageBy(dy: Float) {
         val sv = findPageScrollView() ?: return
         sv.scrollBy(0, dy.toInt())
-        if (mode == MODE_SCAN) updateCandidateAtReticle()
-        else { refreshHighlight(); scopeView.invalidate() }
+        if (mode == MODE_SCAN) {
+            candidate = null
+        }
+        refreshHighlight()
+        scopeView.invalidate()
     }
 
     private fun updateCandidateAtReticle() {
@@ -634,40 +624,39 @@ class ScopeEditSession(
                     lastTouchY = ev.y
                     touchDownY = ev.y
                     touchMoved = false
-                    val hitR = 44f * act.resources.displayMetrics.density
-                    val dx = ev.x - cx
-                    val dy = ev.y - cy
-                    touchMode = if (dx * dx + dy * dy <= hitR * hitR) 1 else 2
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (touchMode == 1) {
-                        cx = ev.x.coerceIn(0f, scopeView.width.toFloat())
-                        cy = ev.y.coerceIn(0f, scopeView.height.toFloat())
-                        updateCandidateAtReticle()
-                    } else {
-                        if (kotlin.math.abs(ev.y - touchDownY) > touchSlop) touchMoved = true
-                        val dy = lastTouchY - ev.y
-                        if (dy != 0f) {
-                            scrollPageBy(dy)
-                            lastTouchY = ev.y
-                        }
+                    if (kotlin.math.abs(ev.y - touchDownY) > touchSlop) touchMoved = true
+                    val dy = lastTouchY - ev.y
+                    if (dy != 0f) {
+                        scrollPageBy(dy)
+                        lastTouchY = ev.y
                     }
                     return true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (touchMode == 2 && !touchMoved) {
-                        cx = ev.x.coerceIn(0f, scopeView.width.toFloat())
-                        cy = ev.y.coerceIn(0f, scopeView.height.toFloat())
-                        updateCandidateAtReticle()
+                    if (!touchMoved) {
+                        val loc = IntArray(2)
+                        scopeView.getLocationInWindow(loc)
+                        val rx = (loc[0] + ev.x).toInt()
+                        val ry = (loc[1] + ev.y).toInt()
+                        val c = findCandidate(rx, ry)
+                        if (c != null) {
+                            candidate = c
+                            target = c
+                            mode = MODE_LOCKED
+                            refreshHighlight()
+                            updateHint()
+                            rebuildBar()
+                            scopeView.invalidate()
+                        } else {
+                            toast("没选中控件，再点一下文字/按钮")
+                        }
                     }
-                    touchMode = 0
                     return true
                 }
-                MotionEvent.ACTION_CANCEL -> {
-                    touchMode = 0
-                    return true
-                }
+                MotionEvent.ACTION_CANCEL -> return true
             }
 
             MODE_LOCKED -> when (ev.actionMasked) {

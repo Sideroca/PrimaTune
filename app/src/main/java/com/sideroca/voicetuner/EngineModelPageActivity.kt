@@ -58,6 +58,8 @@ class EngineModelPageActivity : AppCompatActivity() {
     private lateinit var editButton: TextView
     private lateinit var editTools: LinearLayout
     private lateinit var modeButton: TextView
+    private lateinit var profileButton: TextView
+    private val activeProfileByTab = HashMap<String, String>()
     private var editMode = false
     private var currentCanvasHeight = 2400f
     private var currentOverrides: MutableMap<String, NodeOverride> = HashMap()
@@ -85,10 +87,12 @@ class EngineModelPageActivity : AppCompatActivity() {
         editorOverlay = UiPageEditorOverlay(this, pageView).apply {
             visibility = android.view.View.GONE
             onNodeRectChanged = { id, rect ->
+                ensureEditingProfile()
                 currentOverrides[id] = (currentOverrides[id] ?: NodeOverride()).copy(rect = rect)
                 rebuildCurrentPage()
             }
             onLabelOffsetChanged = { id, dx, dy ->
+                ensureEditingProfile()
                 val old = currentOverrides[id]
                 val oldLabel = old?.label
                 currentOverrides[id] = (old ?: NodeOverride()).copy(
@@ -118,6 +122,8 @@ class EngineModelPageActivity : AppCompatActivity() {
         }
         editButton = toolbarText("编辑布局") { toggleEditMode() }
         bar.addView(editButton, LinearLayout.LayoutParams(0, dp(42f), 1f).apply { rightMargin = dp(4f) })
+        profileButton = toolbarText("布局:原版") { toggleProfile() }
+        bar.addView(profileButton, LinearLayout.LayoutParams(0, dp(42f), 1f).apply { rightMargin = dp(4f) })
         editTools = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -173,6 +179,10 @@ class EngineModelPageActivity : AppCompatActivity() {
         currentTab = tab
         colors = Skin.colors(this)
         currentOverrides = overridesByTab.getOrPut(tab) { loadOverrides(tab) }
+        if (!activeProfileByTab.containsKey(tab)) {
+            val saved = getSharedPreferences("ui_engine_editor", 0).getString("profile_$tab", null)
+            activeProfileByTab[tab] = saved ?: if (currentOverrides.isNotEmpty()) "user" else "default"
+        }
         pageView.clearHosts()
         fields.clear()
         currentNodes.clear()
@@ -180,6 +190,7 @@ class EngineModelPageActivity : AppCompatActivity() {
         currentCanvasHeight = max(2400f, y + 180f)
         rebuildCurrentPage()
         editorOverlay.selectedId = null
+        updateProfileButton()
     }
 
     private fun rebuildCurrentPage() {
@@ -192,14 +203,47 @@ class EngineModelPageActivity : AppCompatActivity() {
             nodes = LinkedHashMap(currentNodes),
             profiles = linkedMapOf(
                 "default" to LayoutProfile(
-                    id = "default", name = "默认布局", extends = null,
+                    id = "default", name = "原版布局", extends = null,
                     background = BackgroundSpec(color = colors.bg),
+                ),
+                "user" to LayoutProfile(
+                    id = "user", name = "自定义布局", extends = "default",
                     overrides = currentOverrides.toMap(),
-                )
+                ),
             ),
-            defaultProfileId = "default",
+            defaultProfileId = activeProfileByTab[currentTab] ?: "default",
         )
         pageView.setPage(LayoutResolver.resolve(doc, "default"))
+    }
+
+    private fun ensureEditingProfile() {
+        if ((activeProfileByTab[currentTab] ?: "default") != "user") {
+            activeProfileByTab[currentTab] = "user"
+            persistActiveProfile()
+            updateProfileButton()
+        }
+    }
+
+    private fun updateProfileButton() {
+        if (::profileButton.isInitialized) {
+            profileButton.text = if ((activeProfileByTab[currentTab] ?: "default") == "user") "布局:自定义" else "布局:原版"
+        }
+    }
+
+    private fun toggleProfile() {
+        if (editMode) toggleEditMode()
+        val cur = activeProfileByTab[currentTab] ?: "default"
+        activeProfileByTab[currentTab] = if (cur == "user") "default" else "user"
+        persistActiveProfile()
+        rebuildCurrentPage()
+        updateProfileButton()
+        toast(if (activeProfileByTab[currentTab] == "default") "已切回原版布局" else "已切到自定义布局")
+    }
+
+    private fun persistActiveProfile() {
+        val ed = getSharedPreferences("ui_engine_editor", 0).edit()
+        for ((tab, id) in activeProfileByTab) ed.putString("profile_$tab", id)
+        ed.apply()
     }
 
     private fun profileFile(tab: String): File = File(filesDir, "ui_engine_model_${tab}_profile.json")
@@ -226,6 +270,7 @@ class EngineModelPageActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         persistOverrides(currentTab)
+        persistActiveProfile()
     }
 
     private fun addText(id: String, x: Float, y: Float, w: Float, h: Float, text: String, size: Float, color: Int, align: TextAlign = TextAlign.LEFT) {
